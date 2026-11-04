@@ -1,10 +1,12 @@
-# FreeDY TV 2.0
+# FreeDY TV 2.1
 
 面向遥控器和安卓电视盒子的原生 Android 应用。2.0 移除了远程 WebView 外壳，首页和播放器不依赖系统网页内核。兼容范围为 Android 5.0/API 21 及以上；本次重点针对用户的中国移动魔百合 Android 9。
 
 ## 功能
 
-- 原生侧栏、五列封面、分类、搜索、电视与广播目录。
+- 精选首页以续看和横向封面分区展示；完整片库与首页分开，网格按可用宽度显示四至五列。
+- 电影、电视剧、短剧、综艺、动漫、纪录片、体育七类入口，支持来源、来源实际子分类和分页。分类编号来自目录元数据，不在界面硬编码。
+- 电视、广播支持地区、频道分组和名称查找。
 - 方向键导航、可见焦点、封面长按收藏、本机最近观看及分集进度。
 - Media3 ExoPlayer 标准内核，系统 MediaPlayer 兼容内核；超时或播放失败仅自动回退一次，之后由用户重试或换源。
 - 原生直连点播搜索、专题目录与详情，减少浏览器 CORS 和服务端代理故障的影响；专题直连失败时尝试 FreeDY API 和本机缓存。
@@ -35,7 +37,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n com.freedy.tv/.MainActivity
 ```
 
-输出：`app/build/outputs/apk/debug/app-debug.apk`。版本 `2.0.0`，versionCode `20000`，包名保持 `com.freedy.tv`。
+输出：`app/build/outputs/apk/debug/app-debug.apk`。版本 `2.1.0`，versionCode `20100`，包名保持 `com.freedy.tv`。
 
 Debug APK 适合本次侧载验收。必须使用与旧包相同的本机 debug keystore 才能覆盖安装；正式分发应单独管理发行签名。不要把密钥提交到仓库。
 
@@ -56,3 +58,20 @@ adb logcat -d -s AndroidRuntime ActivityManager
 ## 参考与许可
 
 静态参考记录见 `docs/ANDROID_REFERENCE_ANALYSIS.md`。FreeDY 基于 AGPL-3.0-or-later；Media3/ExoPlayer 按其 Apache-2.0 许可证使用，构建包携带的第三方许可证见 `app/src/main/assets/THIRD_PARTY_NOTICES.txt`。
+
+## 2.1 分类与布局调整
+
+- 首页从封面内容开始；有本机历史时置顶续看，无历史时直接展示精选分区。
+- 影视七类入口采用可横向滚动的标签，来源和子分类为单独一行，翻页固定在内容下方。
+- 自动选源成功后保留来源与实际子分类完成翻页；切换大类时自动模式重新选源，手动指定来源时保留用户选择。
+- 直连目录解析父子关系与常见叶子分类；来源不支持某个类型时明确提示，可选择其他来源，不伪造目录或结果。
+- 切换板块取消旧目录请求并断开连接，减少首页专题占用工作队列。
+- 未扩展到音乐、游戏、账户或云收藏；本机 ZIP0 分类页当次返回 524，未验证其完整筛选、分页和播放行为。
+
+## 2.1 洛雪直播
+
+公开目录：`https://tv.lxyy.club/api/live.php?source=...`。
+
+电视默认使用洛雪聚合，也可切换单个订阅或原国际目录。独立读取公开 HTTP/HTTPS，不使用浏览器 Cookie、扩展代码或央视捕获接口。同频道最多保留 8 条去重线路，优先非 IPv6 字面地址；双内核失败后最多自动尝试 4 条线路，也可手动选择。
+
+频道列表每页创建 40 个卡片，支持分组、名称查找、翻页和点击页码跳转。跳过不支持的组播协议，数量不代表所有线路可播放。2026-11-04 的抽样中有接口失败、空目录、404 和当前网络无 IPv6 路由的情况；未在用户盒子上验证。

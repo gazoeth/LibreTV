@@ -1,0 +1,85 @@
+{
+  "site": "https://tv.lxyy.club",
+  "sources": [
+    {
+      "id": "live_oasisic_main",
+      "name": "Oasisic 精选",
+      "standalone": false
+    },
+    {
+      "id": "live_vbsky_ipv4",
+      "name": "vbsky IPv4",
+      "standalone": false
+    },
+    {
+      "id": "live_fanmingming_v6",
+      "name": "fanmingming",
+      "standalone": false
+    },
+    {
+      "id": "live_hiyoi_main",
+      "name": "hiyoi",
+      "standalone": false
+    },
+    {
+      "id": "live_yuechan_main",
+      "name": "YueChan",
+      "standalone": false
+    },
+    {
+      "id": "live_joevess_main",
+      "name": "joevess",
+      "standalone": false
+    },
+    {
+      "id": "live_kimentanm_main",
+      "name": "Kimentanm",
+      "standalone": false
+    },
+    {
+      "id": "live_hacks_ipv4",
+      "name": "Hacks 国内 IPv4",
+      "standalone": false
+    },
+    {
+      "id": "live_hacks_ipv6",
+      "name": "Hacks 国内 IPv6",
+      "standalone": false
+    },
+    {
+      "id": "live_hacks_hk",
+      "name": "Hacks 香港",
+      "standalone": false
+    },
+    {
+      "id": "live_hacks_macau",
+      "name": "Hacks 澳门",
+      "standalone": false
+    },
+    {
+      "id": "live_hacks_taiwan",
+      "name": "Hacks 台湾",
+      "standalone": false
+    },
+    {
+      "id": "live_hacks_world",
+      "name": "Hacks 国际",
+      "standalone": false
+    },
+    {
+      "id": "live_hacks_radio",
+      "name": "Hacks FM 广播",
+      "standalone": false
+    },
+    {
+      "id": "live_muf450v1ganbw",
+      "name": "自营",
+      "standalone": false
+    },
+    {
+      "id": "live_muf6lmrtjtm5v",
+      "name": "洛雪源",
+      "standalone": true
+    }
+  ]
+}

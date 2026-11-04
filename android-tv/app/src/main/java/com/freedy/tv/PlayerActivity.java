@@ -75,6 +75,7 @@ public final class PlayerActivity extends Activity {
     private int episode, generation, queueIndex;
     private long resumePosition;
     private String currentUrl = "";
+    private final java.util.Set<String> attemptedLiveRoutes = new java.util.LinkedHashSet<>();
     private final Runnable hideControls = () -> {
         if (panel.getVisibility() != View.VISIBLE && !failed && isPlaying()) {
             shade.setVisibility(View.GONE);
@@ -163,7 +164,7 @@ public final class PlayerActivity extends Activity {
         addAction(actions, button("换源", v -> showItems(true)));
         kernelButton = button("内核：标准", v -> switchKernel());
         addAction(actions, kernelButton);
-        addAction(actions, button("重试", v -> { fallbackUsed = false; startStream(); }));
+        addAction(actions, button("重试", v -> { attemptedLiveRoutes.clear(); fallbackUsed = false; startStream(); }));
         addAction(actions, button(store.isFavorite(content) ? "已收藏" : "收藏", v -> {
             store.toggleFavorite(content);
             ((Button) v).setText(store.isFavorite(content) ? "已收藏" : "收藏");
@@ -262,6 +263,7 @@ public final class PlayerActivity extends Activity {
         episode = Math.max(0, Math.min(episode, Math.max(0, content.episodes.size() - 1)));
         currentUrl = content.episodes != null && !content.episodes.isEmpty()
                 ? content.episodes.get(Math.max(0, Math.min(episode, content.episodes.size() - 1))) : content.streamUrl;
+        if (content.live) attemptedLiveRoutes.add(currentUrl);
         Uri uri = Uri.parse(currentUrl == null ? "" : currentUrl);
         if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))) {
             failPlayback("播放地址无效，请切换来源", false); return;
@@ -270,7 +272,7 @@ public final class PlayerActivity extends Activity {
         kernelButton.setText(usePlatform ? "内核：兼容" : "内核：标准");
         state.setText("正在连接…");
         showControls(false);
-        handler.postDelayed(startupTimeout, 22000);
+        handler.postDelayed(startupTimeout, content.live ? 12000 : 22000);
         if (usePlatform) startPlatform(uri); else startExo(uri);
     }
 
@@ -307,7 +309,7 @@ public final class PlayerActivity extends Activity {
                         state.setText("缓冲中…");
                         showControls(false);
                         handler.removeCallbacks(startupTimeout);
-                        handler.postDelayed(startupTimeout, 22000);
+                        handler.postDelayed(startupTimeout, content.live ? 12000 : 22000);
                     } else if (playbackState == Player.STATE_ENDED) ended();
                 }
                 @Override public void onPlayerError(PlaybackException error) {
@@ -405,6 +407,13 @@ public final class PlayerActivity extends Activity {
             state.setText("已切换兼容内核，正在连接…");
             return;
         }
+        if (content.live && attemptedLiveRoutes.size() < 4) {
+            for (TvContent.LiveRoute route : content.liveRoutes) if (!attemptedLiveRoutes.contains(route.url)) {
+                content.streamUrl = route.url; content.sourceName = route.name;
+                usePlatform = false; fallbackUsed = false; resumePosition = 0;
+                startStream(); state.setText("正在尝试备用线路 · " + route.name); return;
+            }
+        }
         savePosition();
         releasePlayers();
         failed = true;
@@ -421,7 +430,7 @@ public final class PlayerActivity extends Activity {
     }
 
     private void togglePlay() {
-        if (failed) { fallbackUsed = false; startStream(); return; }
+        if (failed) { attemptedLiveRoutes.clear(); fallbackUsed = false; startStream(); return; }
         desiredPlay = !(exo != null ? exo.getPlayWhenReady() : desiredPlay);
         try {
             if (exo != null) exo.setPlayWhenReady(desiredPlay);
@@ -478,7 +487,17 @@ public final class PlayerActivity extends Activity {
         list.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(list);
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        if (sources) {
+        if (sources && content.live) {
+            addPanelButton(list, safe(content.sourceName) + " · 当前", v -> closePanel());
+            for (int i = 0; i < content.liveRoutes.size(); i++) {
+                final TvContent.LiveRoute route = content.liveRoutes.get(i);
+                if (route.url.equals(content.streamUrl)) continue;
+                addPanelButton(list, "线路 " + (i + 1) + " · " + route.name, v -> {
+                    content.streamUrl = route.url; content.sourceName = route.name; attemptedLiveRoutes.clear();
+                    resumePosition = 0; usePlatform = false; fallbackUsed = false; closePanel(); startStream();
+                });
+            }
+        } else if (sources) {
             addPanelButton(list, safe(content.sourceName) + " · 当前", v -> closePanel());
             sourceList = list;
             renderedSources.clear();
@@ -504,7 +523,7 @@ public final class PlayerActivity extends Activity {
             }
         }
         panel.setVisibility(View.VISIBLE);
-        if (sources) appendSources();
+        if (sources && !content.live) appendSources();
         if (list.getChildCount() > 0) list.getChildAt(0).requestFocus();
         if (sources && !content.live && content.alternatives.isEmpty() && !findingSources && !sourceSearchAttempted) findSources();
     }
@@ -592,7 +611,7 @@ public final class PlayerActivity extends Activity {
     private void selectContent(TvContent item) {
         savePosition(); releasePlayers(); generation++; sourceGeneration++; resolving = false;
         findingSources = false; sourceSearchAttempted = false;
-        content = item; episode = store.episode(content); resumePosition = store.position(content, episode);
+        content = item; attemptedLiveRoutes.clear(); episode = store.episode(content); resumePosition = store.position(content, episode);
         desiredPlay = true; fallbackUsed = false; failed = false;
         closePanel(); resolveContent();
     }
@@ -695,8 +714,7 @@ public final class PlayerActivity extends Activity {
         if (repository != null) repository.close(); super.onDestroy();
     }
     private boolean sameItem(TvContent left, TvContent right) {
-        return safe(left.id).equals(safe(right.id)) && safe(left.sourceKey).equals(safe(right.sourceKey))
-                && safe(left.streamUrl).equals(safe(right.streamUrl));
+        return left.key().equals(right.key());
     }
     private String safe(String value) { return value == null ? "" : value; }
     private TextView text(String value, int size, int color) {

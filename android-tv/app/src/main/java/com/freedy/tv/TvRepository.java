@@ -28,7 +28,9 @@ public final class TvRepository {
     public interface Callback<T> { void onSuccess(T value); void onError(String message); }
     private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService work = Executors.newFixedThreadPool(2);
+    private final java.util.concurrent.ThreadPoolExecutor work = (java.util.concurrent.ThreadPoolExecutor) Executors.newFixedThreadPool(2);
+    private final java.util.Set<Future<?>> pending = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<Future<?>, Boolean>());
+    private final java.util.Set<HttpURLConnection> connections = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<HttpURLConnection, Boolean>());
     private final ExecutorService network = Executors.newFixedThreadPool(6);
     private volatile boolean closed;
     private volatile List<JSONObject> sources;
@@ -42,7 +44,21 @@ public final class TvRepository {
     private <T> void error(Callback<T> cb, Exception err) { main.post(() -> { if (!closed) cb.onError(message(err)); }); }
     private <T> void run(Callable<T> task, Callback<T> cb) {
         if (closed) return;
-        work.submit(() -> { try { success(cb, task.call()); } catch (Exception err) { error(cb, err); } });
+        submitWork(() -> { try { success(cb, task.call()); } catch (Exception err) { error(cb, err); } });
+    }
+    private void submitWork(Runnable task) {
+        if (closed) return;
+        java.util.concurrent.FutureTask<Void> future = new java.util.concurrent.FutureTask<Void>(task, null) {
+            @Override protected void done() { pending.remove(this); }
+        };
+        pending.add(future);
+        try { work.execute(future); } catch (java.util.concurrent.RejectedExecutionException ignored) { future.cancel(true); }
+    }
+    /** 切换板块时取消旧目录，避免首页专题占满队列后让片库长时间等待。 */
+    public void cancelPending() {
+        for (Future<?> task : pending) task.cancel(true);
+        work.purge();
+        for (HttpURLConnection connection : connections) connection.disconnect();
     }
     public void home(String kind, Callback<List<TvContent>> cb) {
         run(() -> {
@@ -104,9 +120,93 @@ public final class TvRepository {
         ArrayList<TvContent> result = new ArrayList<>(found.values());
         return new ArrayList<>(result.subList(0, Math.min(40, result.size())));
     }
+    /** 完整片库优先复用站点分类协议，失败后保持相同来源与分类选择原生直连。 */
+    public void catalog(String type, String sourceKey, String category, int page, Callback<TvCatalog.Page> cb) {
+        run(() -> {
+            try {
+                Uri.Builder url = Uri.parse(base() + "/api/catalog").buildUpon()
+                    .appendQueryParameter("type", type).appendQueryParameter("page", String.valueOf(page));
+                if (!sourceKey.isEmpty()) url.appendQueryParameter("source", sourceKey);
+                if (!category.isEmpty()) url.appendQueryParameter("category", category);
+                JSONObject raw = json(url.build().toString(), 8000);
+                if (raw.optJSONObject("source") == null || raw.optJSONArray("categories") == null) throw new Exception("分类协议不完整");
+                TvCatalog.Page result = new TvCatalog.Page(); JSONObject source = raw.getJSONObject("source");
+                result.sourceKey = source.optString("key"); result.sourceName = source.optString("name");
+                if (!sourceKey.isEmpty() && !sourceKey.equals(result.sourceKey)) throw new Exception("来源与请求不一致");
+                result.number = page; result.pageCount = Math.max(page, raw.optInt("pageCount", 1));
+                result.category = raw.optString("category");
+                JSONArray rows = raw.getJSONArray("categories");
+                for (int i = 0; i < rows.length(); i++) {
+                    JSONObject row = rows.optJSONObject(i); if (row == null || TvCatalog.blocked(row.optString("name"))) continue;
+                    result.categories.add(new TvCatalog.Category(row.optString("id"), row.optString("name"), ""));
+                    if (result.category.equals(row.optString("id"))) result.categoryName = row.optString("name");
+                }
+                result.items.addAll(siteItems(raw.optJSONArray("list")));
+                JSONArray warnings = raw.optJSONArray("warnings");
+                if (warnings != null && warnings.length() > 0) result.notice = warnings.optString(warnings.length() - 1);
+                return result;
+            } catch (Exception siteError) {
+                List<JSONObject> candidates = new ArrayList<>();
+                // 指定来源不静默替换；自动模式只在第一页选择能提供当前类型的来源。
+                for (JSONObject source : getSources()) {
+                    if (!sourceKey.isEmpty() && !sourceKey.equals(source.optString("key"))) continue;
+                    candidates.add(source);
+                }
+                if (sourceKey.isEmpty()) java.util.Collections.sort(candidates, (a, b) -> Integer.compare(sourceRank(a.optString("key")), sourceRank(b.optString("key"))));
+                Exception last = siteError;
+                for (int i = 0; i < Math.min(candidates.size(), sourceKey.isEmpty() ? 3 : 1); i++) {
+                    JSONObject source = candidates.get(i);
+                    try {
+                        String address = source.getString("url");
+                        String cacheKey = "classes:" + address;
+                        JSONArray classes = classCache.get(cacheKey);
+                        if (classes == null) {
+                            classes = json(Uri.parse(address).buildUpon().appendQueryParameter("ac", "list").build().toString(), 6500).optJSONArray("class");
+                            if (classes == null) throw new Exception("来源没有分类目录");
+                            classCache.put(cacheKey, classes);
+                        }
+                        List<TvCatalog.Category> options = TvCatalog.categories(classes, type);
+                        if (options.isEmpty()) throw new Exception("该来源暂未提供此分类，请切换来源");
+                        TvCatalog.Category chosen = null;
+                        for (TvCatalog.Category c : options) if (category.equals(c.id)) chosen = c;
+                        if (!category.isEmpty() && chosen == null) throw new Exception("子分类不属于当前类型");
+                        if (chosen == null) chosen = options.get(0);
+                        JSONObject raw = categoryPage(address, chosen.id, page);
+                        // 父分类不聚合时明确落到一个子分类，不把局部结果叫作全部。
+                        if (page == 1 && category.isEmpty() && (raw.optJSONArray("list") == null || raw.optJSONArray("list").length() == 0) && options.size() > 1) {
+                            chosen = options.get(1); raw = categoryPage(address, chosen.id, page);
+                        }
+                        TvCatalog.Page result = new TvCatalog.Page(); result.sourceKey = source.optString("key"); result.sourceName = source.optString("name");
+                        result.categories.addAll(options); result.category = chosen.id; result.categoryName = chosen.name;
+                        result.number = page; result.pageCount = Math.max(page, raw.optInt("pagecount", 1));
+                        JSONArray rows = raw.optJSONArray("list");
+                        if (rows == null) throw new Exception("来源未返回有效目录");
+                        if (rows != null) for (int j = 0; j < rows.length(); j++) {
+                            JSONObject row = rows.optJSONObject(j); if (row == null || TvCatalog.blocked(row.optString("type_name"))) continue;
+                            TvContent item = cmsItem(row, source); if (!item.id.isEmpty() && !item.title.isEmpty()) result.items.add(item);
+                        }
+                        return result;
+                    } catch (Exception err) { last = err; }
+                }
+                throw last;
+            }
+        }, cb);
+    }
+    private final Map<String, JSONArray> classCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private int sourceRank(String key) { return "builtin_jisu".equals(key) ? 0 : "builtin_ruyi".equals(key) ? 1 : "builtin_dyttzy".equals(key) ? 2 : 3; }
+    private JSONObject categoryPage(String address, String category, int page) throws Exception {
+        return json(Uri.parse(address).buildUpon().appendQueryParameter("ac", "detail")
+            .appendQueryParameter("t", category).appendQueryParameter("pg", String.valueOf(page)).build().toString(), 6500);
+    }
+    public void sourceOptions(Callback<List<String[]>> cb) {
+        run(() -> { List<String[]> options = new ArrayList<>();
+            for (JSONObject source : getSources()) options.add(new String[]{source.optString("key"), source.optString("name")});
+            return options;
+        }, cb);
+    }
     public void search(String query, Callback<List<TvContent>> cb) {
         if (closed) return;
-        work.submit(() -> {
+        submitWork(() -> {
             List<Future<List<TvContent>>> futures = new ArrayList<>();
             try {
                 List<JSONObject> available = getSources();
@@ -171,6 +271,45 @@ public final class TvRepository {
                 return resolved;
             }
         }, cb);
+    }
+    public void luoxueOptions(Callback<List<String[]>> cb) {
+        run(() -> { List<String[]> options = new ArrayList<>(); JSONArray rows = new JSONObject(asset("luoxue-sources.json")).getJSONArray("sources");
+            for (int i = 0; i < rows.length(); i++) { JSONObject row = rows.getJSONObject(i); options.add(new String[]{row.getString("id"), row.getString("name")}); }
+            return options;
+        }, cb);
+    }
+    public void luoxue(String selected, Callback<LuoxueDirectory.Result> cb) {
+        submitWork(() -> {
+            List<Future<List<TvContent>>> tasks = new ArrayList<>();
+            try {
+                JSONArray rows = new JSONObject(asset("luoxue-sources.json")).getJSONArray("sources");
+                CompletionService<List<TvContent>> completion = new ExecutorCompletionService<>(network);
+                for (int i = 0; i < rows.length(); i++) {
+                    JSONObject source = rows.getJSONObject(i);
+                    if (selected.isEmpty() ? source.optBoolean("standalone") : !selected.equals(source.optString("id"))) continue;
+                    tasks.add(completion.submit(() -> {
+                        JSONObject raw = json("https://tv.lxyy.club/api/live.php?source=" + Uri.encode(source.getString("id")), 12000);
+                        if (!raw.optBoolean("success") || !raw.has("playlist")) throw new Exception("订阅暂不可用");
+                        List<TvContent> channels = LuoxueDirectory.parse(raw.getString("playlist"), raw.optString("base_url", "https://tv.lxyy.club/"), source.getString("id"), source.getString("name"));
+                        if (channels.isEmpty()) throw new Exception("订阅没有可原生直连的 HTTP 频道");
+                        return channels;
+                    }));
+                }
+                if (tasks.isEmpty()) throw new Exception("直播来源不存在");
+                Map<String, TvContent> grouped = new LinkedHashMap<>(); int settled = 0, failed = 0;
+                long deadline = System.currentTimeMillis() + 30000;
+                while (!closed && settled < tasks.size()) {
+                    long left = deadline - System.currentTimeMillis(); if (left <= 0) break;
+                    Future<List<TvContent>> task = completion.poll(left, TimeUnit.MILLISECONDS); if (task == null) break;
+                    settled++;
+                    try { LuoxueDirectory.merge(grouped, task.get()); } catch (Exception err) { failed++; }
+                    if (!grouped.isEmpty()) success(cb, new LuoxueDirectory.Result(LuoxueDirectory.snapshot(grouped), settled, tasks.size(), failed));
+                }
+                if (grouped.isEmpty()) throw new Exception("洛雪订阅暂不可用，可切换其他订阅或国际目录");
+                success(cb, new LuoxueDirectory.Result(LuoxueDirectory.snapshot(grouped), tasks.size(), tasks.size(), failed + tasks.size() - settled));
+            } catch (Exception err) { error(cb, err); }
+            finally { for (Future<?> task : tasks) task.cancel(true); }
+        });
     }
     public void live(Callback<List<TvContent>> cb) { live("CN", cb); }
     public void radio(Callback<List<TvContent>> cb) { radio("CN", cb); }
@@ -263,7 +402,9 @@ public final class TvRepository {
     private static boolean mediaUrl(String url) { return url.startsWith("https://") || url.startsWith("http://"); }
     private JSONObject json(String url, int timeout) throws Exception {
         if (!mediaUrl(url)) throw new Exception("不支持的网络地址");
+        if (closed || Thread.currentThread().isInterrupted()) throw new Exception("请求已取消");
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connections.add(connection);
         connection.setConnectTimeout(Math.min(timeout, 8000)); connection.setReadTimeout(timeout);
         connection.setRequestProperty("User-Agent", "Mozilla/5.0 FreeDYTV/2.0 Android");
         connection.setRequestProperty("Accept", "application/json,*/*");
@@ -271,7 +412,7 @@ public final class TvRepository {
             int status = connection.getResponseCode();
             if (status < 200 || status >= 300) throw new Exception("网络返回 HTTP " + status);
             try (InputStream stream = connection.getInputStream()) { return new JSONObject(read(stream)); }
-        } finally { connection.disconnect(); }
+        } finally { connections.remove(connection); connection.disconnect(); }
     }
     private String asset(String name) throws Exception { try (InputStream stream = context.getAssets().open(name)) { return read(stream); } }
     private String read(InputStream stream) throws Exception {
@@ -289,5 +430,5 @@ public final class TvRepository {
         if (err instanceof java.net.UnknownHostException) return "无法解析地址，请检查盒子网络和 DNS";
         return err.getMessage() == null ? "暂时无法读取，请重试" : err.getMessage();
     }
-    public void close() { closed = true; work.shutdownNow(); network.shutdownNow(); }
+    public void close() { closed = true; cancelPending(); work.shutdownNow(); network.shutdownNow(); }
 }
