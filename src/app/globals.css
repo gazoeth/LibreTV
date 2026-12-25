@@ -8,25 +8,25 @@
  */
 /* 全站共享语义色，播放器、弹层、搜索与内容目录使用同一套主题。 */
 :root {
-  --c-page: 247 248 244;
-  --c-surface: 255 255 252;
-  --c-surface-raised: 255 255 252;
-  --c-card: 255 255 252;
-  --c-chip: 237 240 232;
-  --c-hover: 228 233 219;
-  --c-line: 216 222 207;
-  --c-content: 27 33 24;
-  --c-muted: 85 96 76;
-  --c-faint: 100 111 91;
-  --c-accent: 83 112 24;
-  --c-accent-hover: 67 94 17;
+  --c-page: 244 245 240;
+  --c-surface: 255 255 253;
+  --c-surface-raised: 255 255 253;
+  --c-card: 255 255 253;
+  --c-chip: 235 238 230;
+  --c-hover: 224 230 215;
+  --c-line: 211 218 202;
+  --c-content: 20 26 22;
+  --c-muted: 78 90 74;
+  --c-faint: 102 114 96;
+  --c-accent: 65 110 18;
+  --c-accent-hover: 51 90 12;
   --c-on-accent: 255 255 255;
   --c-danger: 190 35 42;
   --c-danger-hover: 168 25 33;
-  --c-success: 31 123 65;
-  --c-warning: 157 94 12;
-  --c-info: 49 101 161;
-  --c-rating: 157 94 12;
+  --c-success: 26 122 65;
+  --c-warning: 168 96 10;
+  --c-info: 42 102 168;
+  --c-rating: 176 108 14;
   --c-danger-solid: 185 28 28;
   --c-success-solid: 21 128 61;
   --c-warning-solid: 180 83 9;
@@ -34,25 +34,25 @@
   color-scheme: light;
 }
 .dark {
-  --c-page: 12 14 12;
-  --c-surface: 20 23 20;
-  --c-surface-raised: 25 29 24;
-  --c-card: 18 21 18;
-  --c-chip: 27 32 26;
-  --c-hover: 37 44 35;
-  --c-line: 48 56 45;
-  --c-content: 239 242 233;
-  --c-muted: 170 179 161;
-  --c-faint: 143 155 133;
+  --c-page: 7 9 11;
+  --c-surface: 14 18 22;
+  --c-surface-raised: 19 24 30;
+  --c-card: 13 17 21;
+  --c-chip: 23 29 36;
+  --c-hover: 32 40 48;
+  --c-line: 43 52 60;
+  --c-content: 241 244 239;
+  --c-muted: 164 176 168;
+  --c-faint: 126 139 132;
   --c-accent: 198 239 73;
-  --c-accent-hover: 215 250 108;
-  --c-on-accent: 20 27 12;
+  --c-accent-hover: 217 252 108;
+  --c-on-accent: 14 20 8;
   --c-danger: 251 113 118;
   --c-danger-hover: 253 150 151;
-  --c-success: 134 211 140;
-  --c-warning: 238 190 91;
-  --c-info: 132 181 235;
-  --c-rating: 238 190 91;
+  --c-success: 108 219 148;
+  --c-warning: 240 179 90;
+  --c-info: 122 184 245;
+  --c-rating: 240 179 90;
   --c-danger-solid: 185 28 28;
   --c-success-solid: 21 128 61;
   --c-warning-solid: 180 83 9;
@@ -147,9 +147,9 @@ body {
   color: rgb(var(--c-on-accent)) !important;
 }
 
-/* 品牌渐变字（沿用旧版 LibreTV 的霓虹蓝→霓虹粉） */
+/* 品牌渐变字：Cinema Lime → 翡翠青 → 暖琥珀 */
 .brand-gradient {
-  background: linear-gradient(to right, #00ccff, #ff3c78);
+  background: linear-gradient(120deg, #e7ff87 0%, #c6ef49 45%, #f0b35a 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -191,29 +191,32 @@ body {
 }
 
 .dark .zip-home {
-  --c-page: 12 15 13;
-  --c-surface: 20 24 20;
-  --c-surface-raised: 24 29 24;
-  --c-card: 19 23 19;
-  --c-chip: 28 34 28;
-  --c-hover: 39 47 39;
-  --c-line: 52 61 51;
-  --c-content: 238 241 233;
-  --c-muted: 169 178 163;
-  --c-faint: 144 154 138;
+  --c-page: 7 9 11;
+  --c-surface: 14 18 22;
+  --c-surface-raised: 19 24 30;
+  --c-card: 13 17 21;
+  --c-chip: 23 29 36;
+  --c-hover: 32 40 48;
+  --c-line: 43 52 60;
+  --c-content: 241 244 239;
+  --c-muted: 164 176 168;
+  --c-faint: 126 139 132;
   --c-accent: 198 239 73;
-  --c-accent-hover: 216 250 109;
-  --c-on-accent: 22 28 14;
+  --c-accent-hover: 217 252 108;
+  --c-on-accent: 14 20 8;
   color-scheme: dark;
-  background: #0c0f0d;
+  background:
+    radial-gradient(ellipse 80% 42% at 50% -10%, rgba(198, 239, 73, 0.065), transparent 70%),
+    #07090b;
 }
 
 .zip-header {
   position: sticky;
   height: 70px;
-  background: rgb(12 15 13 / 88%);
+  background: rgb(7 9 11 / 82%);
   border-color: rgb(255 255 255 / 8%);
-  backdrop-filter: blur(18px);
+  backdrop-filter: blur(22px) saturate(140%);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .zip-nav-shell {
