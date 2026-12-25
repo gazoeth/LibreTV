@@ -1,16 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 683" role="img" aria-label="FreeDY 自由观影，畅想精彩">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" fill="none">
   <defs>
-    <linearGradient id="brand-gradient" x1="286" y1="0" x2="742" y2="0" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#16C6EF" />
-      <stop offset="0.58" stop-color="#9284B8" />
-      <stop offset="1" stop-color="#F02D82" />
+    <radialGradient id="p-lime" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(260 120) rotate(24) scale(760 440)">
+      <stop offset="0" stop-color="#c6ef49" stop-opacity="0.22"/>
+      <stop offset="0.55" stop-color="#3a8b63" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#07090b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="p-amber" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1060 610) rotate(-18) scale(560 360)">
+      <stop offset="0" stop-color="#f0b35a" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#07090b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="p-bg" x1="0" y1="0" x2="1280" y2="720" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0c1114"/>
+      <stop offset="0.5" stop-color="#07090b"/>
+      <stop offset="1" stop-color="#050708"/>
+    </linearGradient>
+    <pattern id="p-grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M48 0H0V48" fill="none" stroke="rgba(255,255,255,0.035)" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="p-ring" x1="480" y1="200" x2="800" y2="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c6ef49" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#f0b35a" stop-opacity="0.08"/>
     </linearGradient>
   </defs>
-  <rect width="1024" height="683" fill="#000" />
-  <g fill="none" stroke="url(#brand-gradient)" stroke-linecap="round" stroke-linejoin="round" stroke-width="8">
-    <rect x="286" y="348" width="52" height="52" rx="8" />
-    <path d="m344 361 25-15c5-3 11 1 11 7v42c0 6-6 10-11 7l-25-15z" />
-  </g>
-  <text x="572" y="414" fill="url(#brand-gradient)" font-family="Arial, Helvetica, sans-serif" font-size="100" font-weight="700" text-anchor="middle">FreeDY</text>
-  <text x="512" y="487" fill="#999" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="28" text-anchor="middle">自由观影，畅想精彩</text>
+  <rect width="1280" height="720" fill="url(#p-bg)"/>
+  <rect width="1280" height="720" fill="url(#p-grid)"/>
+  <rect width="1280" height="720" fill="url(#p-lime)"/>
+  <rect width="1280" height="720" fill="url(#p-amber)"/>
+  <!-- 宽银幕取景角标 -->
+  <path d="M64 116V72h44M1216 116V72h-44M64 604v44h44M1216 604v44h-44" stroke="rgba(255,255,255,0.16)" stroke-width="2" stroke-linecap="round"/>
+  <!-- 中心光圈 -->
+  <circle cx="640" cy="360" r="142" stroke="url(#p-ring)" stroke-width="1.2"/>
+  <circle cx="640" cy="360" r="196" stroke="rgba(255,255,255,0.05)" stroke-width="1" stroke-dasharray="4 8"/>
+  <!-- 品牌文字落款 -->
+  <text x="640" y="576" text-anchor="middle" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" letter-spacing="6" fill="rgba(241,244,239,0.52)">FREEDY CINEMA</text>
+  <text x="640" y="606" text-anchor="middle" font-family="Inter, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" letter-spacing="3" fill="rgba(198,239,73,0.58)">HDR · SMART AD SHIELD · READY TO PLAY</text>
 </svg>
