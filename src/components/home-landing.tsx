@@ -33,8 +33,6 @@ export function HomeLanding({
   const envSources = useAppStore((state) => state.envSources);
   const selectedKeys = useAppStore((state) => state.selectedKeys);
   const builtinSources = envSources.filter((source) => source.key.startsWith('builtin_'));
-  const normalSources = builtinSources.filter((source) => !source.isAdult);
-  const adultSources = builtinSources.filter((source) => source.isAdult);
   const enabledSourceCount = builtinSources.filter((source) => selectedKeys.includes(source.key)).length;
 
   const CATEGORY_DOCK = [
@@ -214,17 +212,17 @@ export function HomeLanding({
               <span className="fd-discover-source-label"><span className="zip-live-dot" />内置点播源</span>
               <span className="fd-discover-source-count">
                 {builtinSources.length
-                  ? `${builtinSources.length} 个来源（常规 ${normalSources.length} / 18+ ${adultSources.length}）· ${enabledSourceCount} 个已启用`
+                  ? `${builtinSources.length} 个来源 · ${enabledSourceCount} 个已启用`
                   : '正在载入来源'}
               </span>
               <span className="fd-discover-source-expand">查看来源 <span aria-hidden="true">＋</span></span>
             </summary>
             <div className="fd-discover-source-content">
-              <p>已整合全量常规与 18+ 分类源。在顶部「设置 → 源管理 → 点播源」可按「常规 / 18+」筛选并自由启停；以下为当前内置列表。</p>
+              <p>一次搜索比较多个来源。在顶部「设置 → 源管理 → 点播源」调整选择；以下为当前内置常规点播源列表。</p>
               <ul>
                 {builtinSources.map((source) => (
                   <li key={source.key}>
-                    <span>{source.name}{source.isAdult ? ' · 18+' : ''}</span>
+                    <span>{source.name}</span>
                     <small>{selectedKeys.includes(source.key) ? '已启用' : '未启用'}{source.enabledByDefault === false ? ' · 默认关闭' : ''}</small>
                   </li>
                 ))}

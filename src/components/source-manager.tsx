@@ -207,14 +207,12 @@ function TabRow<T extends string>({
 
 // —— 点播源面板 ——
 
-type VodFilter = 'all' | 'enabled' | 'normal' | 'adult' | 'disabled' | 'sub' | 'manual';
+type VodFilter = 'all' | 'enabled' | 'disabled' | 'sub' | 'manual';
 
-// 与直播源面板保持同一组筛选项与顺序：先状态（已启用 / 常规 / 成人 / 已停用），后来源（来自订阅 / 手动添加）
+// 与直播源面板保持同一组筛选项与顺序：先状态（已启用 / 已停用），后来源（来自订阅 / 手动添加）
 const VOD_FILTERS: { id: VodFilter; label: string }[] = [
   { id: 'all', label: '全部' },
   { id: 'enabled', label: '已启用' },
-  { id: 'normal', label: '常规' },
-  { id: 'adult', label: '18+' },
   { id: 'disabled', label: '已停用' },
   { id: 'sub', label: '来自订阅' },
   { id: 'manual', label: '手动添加' },
@@ -238,8 +236,6 @@ function VodSourcesPanel() {
       const fromSub = s.key.startsWith('sub_');
       // 已启用 = 勾选中且当前未被自动停用（即真正在参与搜索的源）
       if (filter === 'enabled' && !(store.selectedKeys.includes(s.key) && !isSourceDisabled(store, s.key))) return false;
-      if (filter === 'normal' && s.isAdult) return false;
-      if (filter === 'adult' && !s.isAdult) return false;
       if (filter === 'disabled' && !isSourceDisabled(store, s.key)) return false;
       if (filter === 'sub' && !fromSub) return false;
       // 手动添加 = 既非订阅导入、也非部署者预置
