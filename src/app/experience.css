@@ -111,10 +111,10 @@ button, a { touch-action: manipulation; }
 .fd-result-open p { font-size: 11px; color: rgb(var(--c-muted)); margin-top: 6px; }
 .fd-result-open:hover img { transform: scale(1.035); }
 .fd-result-open:hover .fd-poster-play, .fd-result-open:focus-visible .fd-poster-play { opacity: 1; }
-.fd-result-count { position: absolute; left: 8px; top: 8px; font-size: 10px; background: #111c; color: #dcf5b0; padding: 4px 7px; border-radius: 6px; }
-.fd-result-sources { display: flex; align-items: center; width: 100%; justify-content: space-between; gap: 8px; min-height: 44px; margin-top: 5px; font-size: 11px; color: rgb(var(--c-accent)); }
-.fd-result-single { color: rgb(var(--c-faint)); font-size: 10px; padding-top: 12px; }
-.fd-result-source-list { border: 1px solid rgb(var(--c-line)); padding: 6px; border-radius: 10px; background: rgb(var(--c-surface)); max-height: 320px; overflow-y: auto; }
+.fd-result-count { position: absolute; left: 8px; top: 8px; font-size: 10px; font-weight: 600; background: rgba(7,9,11,.74); backdrop-filter: blur(10px); border: 1px solid rgba(198,239,73,.3); color: #d9f887; padding: 3px 8px; border-radius: 999px; }
+.fd-result-sources { display: flex; align-items: center; width: 100%; justify-content: space-between; gap: 8px; min-height: 40px; margin-top: 6px; padding-inline: 2px; font-size: 11px; font-weight: 500; color: rgb(var(--c-accent)); transition: opacity .18s; }
+.fd-result-single { color: rgb(var(--c-faint)); font-size: 10px; padding-top: 10px; }
+.fd-result-source-list { margin-top: 6px; border: 1px solid rgb(var(--c-line) / .85); padding: 6px; border-radius: 12px; background: rgb(var(--c-surface) / .9); backdrop-filter: blur(16px); box-shadow: 0 18px 40px rgba(0,0,0,.35); max-height: 320px; overflow-y: auto; }
 .fd-result-source-list button { display: grid; grid-template-columns: 1fr 16px; gap: 4px; min-height: 58px; text-align: left; width: 100%; padding: 9px; border-radius: 6px; }
 .fd-result-source-list button:hover { background: rgb(var(--c-hover)); }
 .fd-result-source-list strong { font-size: 11px; font-weight: 550; }
