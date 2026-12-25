@@ -484,7 +484,7 @@ function VodSourceRow({
         <div className="flex-1 min-w-0">
           <div className="text-sm font-medium text-content truncate">
             {api.name}
-            {api.isAdult && <span className="text-pink-400 text-xs ml-1">(18+)</span>}
+            {api.isAdult && <span className="text-warning text-xs ml-1">(18+)</span>}
             {isEnv && (
               <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-chip text-faint align-middle">
                 部署者预置
@@ -1275,7 +1275,7 @@ function SourceForm({
       <label className="flex items-center gap-2 text-xs text-muted">
         <input
           type="checkbox"
-          className="h-3.5 w-3.5 accent-pink-500"
+          className="h-3.5 w-3.5 accent-accent"
           checked={isAdult}
           onChange={(e) => setIsAdult(e.target.checked)}
         />

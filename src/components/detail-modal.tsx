@@ -101,7 +101,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
       mode={store.imageProxyMode}
       customProxy={store.customImageProxy}
       alt={item.name}
-      className="w-24 sm:w-32 aspect-[2/3] object-cover rounded-lg bg-chip shrink-0 self-center sm:self-start"
+      className="w-24 sm:w-32 aspect-[2/3] object-cover rounded-xl bg-chip border border-white/10 shadow-xl shrink-0 self-center sm:self-start"
       loading="eager"
       onExhausted={() => setPosterFailed(true)}
     />
@@ -109,7 +109,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/80 py-10 px-4 animate-fade-in"
+      className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/75 backdrop-blur-md py-10 px-4 animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -117,7 +117,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="bg-surface-raised rounded-xl w-full max-w-3xl shadow-2xl animate-slide-up outline-none"
+        className="bg-surface-raised/95 backdrop-blur-xl border border-line/85 rounded-2xl w-full max-w-3xl shadow-[0_32px_90px_rgba(0,0,0,0.55)] animate-slide-up outline-none"
         role="dialog"
         aria-modal="true"
         aria-label={`${item.name} 详情`}
