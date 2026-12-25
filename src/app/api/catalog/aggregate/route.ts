@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   const type = params.get('type') || 'movie'; const rawPage = params.get('page') || '1';
   const page = Number(rawPage);
   if (!isFilmType(type) || !/^\d+$/.test(rawPage) || !Number.isSafeInteger(page) || page < 1 || page > 10000) return jsonError('分类或页码不正确', 400);
-  const sources = FILM_SOURCES.slice(0, 10);
+  const sources = FILM_SOURCES.slice(0, 12);
   const controller = new AbortController();
   const onAbort = () => controller.abort();
   request.signal.addEventListener('abort', onAbort, { once: true });
@@ -24,11 +24,11 @@ export async function GET(request: Request) {
       try {
         send({ event: 'start', sources: sources.map(source => ({ key: source.key, name: source.name })), type, page });
         const queue = [...sources];
-        await Promise.all(Array.from({ length: 3 }, async () => {
+        await Promise.all(Array.from({ length: 4 }, async () => {
           while (queue.length && !controller.signal.aborted) {
             const source = queue.shift()!; const started = Date.now();
             try {
-              const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
+              const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
               const catalog = await getFilmCatalog(type, source.key, null, page, signal);
               send({ event: 'source', key: source.key, state: catalog.list.length ? 'ok' : 'empty', list: catalog.list, ms: Date.now() - started, pageCount: catalog.pageCount, warnings: catalog.warnings, category: catalog.categories.find(category => category.id === catalog.category)?.name || '' });
             } catch {
