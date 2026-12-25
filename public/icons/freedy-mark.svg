@@ -1,4 +1,37 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <title>FreeDY</title>
-  <path fill="#c6ef49" fill-rule="evenodd" d="M11 8h18C45 8 56 17.5 56 32S45 56 29 56H11V8Zm16 13v22l18-11-18-11Z" clip-rule="evenodd"/>
+  <defs>
+    <linearGradient id="fd-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#19211b"/>
+      <stop offset="0.52" stop-color="#0b0f12"/>
+      <stop offset="1" stop-color="#06080a"/>
+    </linearGradient>
+    <radialGradient id="fd-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(22 14) rotate(45) scale(46)">
+      <stop offset="0" stop-color="#c6ef49" stop-opacity="0.34"/>
+      <stop offset="0.55" stop-color="#3fa36c" stop-opacity="0.1"/>
+      <stop offset="1" stop-color="#0b0f12" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fd-prism" x1="20" y1="14" x2="48" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#e9ff8a"/>
+      <stop offset="0.52" stop-color="#c6ef49"/>
+      <stop offset="1" stop-color="#58cf85"/>
+    </linearGradient>
+    <linearGradient id="fd-stroke" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#e4ff8f" stop-opacity="0.62"/>
+      <stop offset="0.5" stop-color="#c6ef49" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.14"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="18" fill="url(#fd-bg)"/>
+  <rect x="2" y="2" width="60" height="60" rx="18" fill="url(#fd-glow)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="17.25" stroke="url(#fd-stroke)" stroke-width="1.5"/>
+  <!-- 极简放映棱镜 D 标：外框构成影院字母 D 与播放视窗，内含负空间折光三角 -->
+  <path
+    d="M21 15.5h8.2c10.4 0 17.8 6.9 17.8 16.5s-7.4 16.5-17.8 16.5H21a3 3 0 0 1-3-3v-27a3 3 0 0 1 3-3Z"
+    fill="url(#fd-prism)"
+  />
+  <path
+    d="M28.2 23.6a1.4 1.4 0 0 0-2.1 1.22v14.36a1.4 1.4 0 0 0 2.1 1.22l12.4-7.18a1.4 1.4 0 0 0 0-2.44l-12.4-7.18Z"
+    fill="#0c1012"
+  />
+  <circle cx="48.5" cy="15.5" r="2.4" fill="#f0b35a"/>
 </svg>
