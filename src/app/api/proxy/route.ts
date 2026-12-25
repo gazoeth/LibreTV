@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server';
 import { handleProxyRequest } from '@/lib/proxy-handlers';
+import type { AdFilterLevel } from '@/lib/m3u8';
+
+function parseAdLevel(value: string | null): AdFilterLevel {
+  return value === 'conservative' || value === 'aggressive' ? value : 'balanced';
+}
 
 export const runtime = 'nodejs';
 
@@ -12,5 +17,11 @@ export async function GET(req: Request) {
   const searchParams = new URL(req.url).searchParams;
   const targetUrl = searchParams.get('url');
   if (!targetUrl) return new NextResponse('缺少 url 参数', { status: 400 });
-  return handleProxyRequest(req, targetUrl, searchParams.get('adFilter') === '1', searchParams.get('adContext') || undefined);
+  return handleProxyRequest(
+    req,
+    targetUrl,
+    searchParams.get('adFilter') === '1',
+    searchParams.get('adContext') || undefined,
+    parseAdLevel(searchParams.get('adLevel'))
+  );
 }
