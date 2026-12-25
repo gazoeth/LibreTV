@@ -5,6 +5,7 @@ import {
   parseAdBlocks,
   stripAdBlocksByScoring,
 } from './m3u8-ad-scorer';
+import { analyzeAndStripAdGroups } from './m3u8';
 
 function makeBlock(count: number, dur: number, prefix: string, pathPrefix = '/main/hls/') {
   const lines: string[] = [];
@@ -166,5 +167,90 @@ describe('m3u8-ad-scorer (KVideo 风格多维广告检测)', () => {
     const aggressive = stripAdBlocksByScoring(playlist, 'aggressive');
     expect(aggressive.removedBlocks).toBe(1);
     expect(aggressive.reasons).toContain('NTSC 帧率网格差异');
+  });
+
+  it('能剔除如意资源 5 片周期性封装中的 [4,4,4,4,3] 19s 伪装中插广告', () => {
+    const lines: string[] = ['#EXTM3U'];
+    for (let g = 0; g < 30; g += 1) {
+      if (g > 0) lines.push('#EXT-X-DISCONTINUITY');
+      if (g === 12) {
+        for (const d of [4, 4, 4, 4, 3]) {
+          lines.push(`#EXTINF:${d.toFixed(6)},`, `ad_ruyi_${d}.ts`);
+        }
+      } else {
+        for (let s = 0; s < 5; s += 1) {
+          lines.push(`#EXTINF:${(3.8 + ((g + s) % 5) * 0.13).toFixed(6)},`, `main_${g}_${s}.ts`);
+        }
+      }
+    }
+    lines.push('#EXT-X-ENDLIST');
+
+    const res = analyzeAndStripAdGroups(lines.join('\n'), 'builtin_ruyi:93022:0', 'balanced');
+    expect(res.removedSegments).toBe(5);
+    expect(res.removedSeconds).toBeCloseTo(19, 1);
+    expect(res.playlist).not.toContain('ad_ruyi_');
+    expect(res.playlist).toContain('main_0_0.ts');
+    expect(res.playlist).toContain('main_29_4.ts');
+  });
+
+  it('能剔除 iKun / 魔都 / 360 在 2026-12 实测的 17.6s 片头/中插/片尾广告目录与签名', () => {
+    const ikunAd = [
+      '#EXTINF:3.000,', '/20261119/VD50zTBF/10069kb/hls/a1.ts',
+      '#EXTINF:3.000,', '/20261119/VD50zTBF/10069kb/hls/a2.ts',
+      '#EXTINF:5.000,', '/20261119/VD50zTBF/10069kb/hls/a3.ts',
+      '#EXTINF:3.000,', '/20261119/VD50zTBF/10069kb/hls/a4.ts',
+      '#EXTINF:3.000,', '/20261119/VD50zTBF/10069kb/hls/a5.ts',
+      '#EXTINF:0.640,', '/20261119/VD50zTBF/10069kb/hls/a6.ts',
+    ];
+    const playlist = [
+      '#EXTM3U',
+      ...ikunAd,
+      '#EXT-X-DISCONTINUITY',
+      ...makeBlock(25, 3.12, 'ep_', '/20261211/E1rXDqsV/4261kb/hls/'),
+      '#EXT-X-DISCONTINUITY',
+      ...ikunAd,
+      '#EXT-X-ENDLIST',
+    ].join('\n');
+
+    const res = analyzeAndStripAdGroups(playlist, 'builtin_ikun:1:0', 'balanced');
+    expect(res.removedSegments).toBe(12);
+    expect(res.playlist).not.toContain('VD50zTBF');
+    expect(res.playlist).toContain('/20261211/E1rXDqsV/4261kb/hls/ep_0000.ts');
+
+    // 单次出现的 360 时长签名 [5,5,5,2.567] 也能在均衡模式下拦截
+    const single360 = [
+      '#EXTM3U',
+      ...makeBlock(30, 2.0, 'm_', '/20261218/wqNKGiuG/2018kb/hls/'),
+      '#EXT-X-DISCONTINUITY',
+      '#EXTINF:5.000,', 'https://other.cdn/x1.ts',
+      '#EXTINF:5.000,', 'https://other.cdn/x2.ts',
+      '#EXTINF:5.000,', 'https://other.cdn/x3.ts',
+      '#EXTINF:2.567,', 'https://other.cdn/x4.ts',
+      '#EXT-X-ENDLIST',
+    ].join('\n');
+    const res360 = stripAdBlocksByScoring(single360, 'balanced');
+    expect(res360.removedBlocks).toBe(1);
+    expect(res360.removedSegments).toBe(4);
+    expect(res360.playlist).not.toContain('other.cdn/x1.ts');
+  });
+
+  it('能剔除仅在片头与片尾出现 2 次的跨目录重复广告', () => {
+    const ad = [
+      '#EXTINF:4.000,', 'https://ad.example.com/spot/s1.ts',
+      '#EXTINF:4.000,', 'https://ad.example.com/spot/s2.ts',
+    ];
+    const playlist = [
+      '#EXTM3U',
+      ...ad,
+      '#EXT-X-DISCONTINUITY',
+      ...makeBlock(20, 4.0, 'film_', '/main/'),
+      '#EXT-X-DISCONTINUITY',
+      ...ad,
+      '#EXT-X-ENDLIST',
+    ].join('\n');
+
+    const res = analyzeAndStripAdGroups(playlist, undefined, 'conservative');
+    expect(res.removedSegments).toBe(4);
+    expect(res.playlist).not.toContain('ad.example.com');
   });
 });

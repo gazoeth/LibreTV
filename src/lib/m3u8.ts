@@ -177,8 +177,15 @@ export function stripLeadAdGroup(m3u8Content: string): string {
  */
 const AD_URL_PATTERN = /adjump|advert|preroll|midroll|postroll|commercial|sponsor|\/vast\/|\/ads?\//i;
 
-/** 跨影片抽样已确认的 360 / ikun 广告目录；签名文件名随视频变化，目录稳定。 */
-const VERIFIED_AD_DIRECTORY_PATTERN = /\/20260917\/(?:oVx7Nl6K|ApmlGtEG)(?:\/10149kb)?\/hls\//i;
+/**
+ * 跨影片实测确认的主流采集站广告目录（签名文件名随影片变化，但广告目录稳定）：
+ * - 20260917: 360 / ikun 旧版广告目录
+ * - 20261119/VD50zTBF/10069kb: iKun 2026-12 实测 17.64s 片头/中插/片尾广告
+ * - 20261218/8XVYoBgJ/10123kb: 魔都资源 2026-12 实测 17.64s 中插/片尾广告
+ * - 20261216/6QMSajwo: 360 资源 2026-12 实测 17.57s 中插/片尾广告
+ */
+const VERIFIED_AD_DIRECTORY_PATTERN =
+  /\/(?:20260917\/(?:oVx7Nl6K|ApmlGtEG)(?:\/10149kb)?|20261119\/VD50zTBF\/10069kb|20261218\/8XVYoBgJ\/10123kb|20261216\/6QMSajwo)\/hls\//i;
 
 function looksLikeAdUrl(line: string): boolean {
   const value = line.trim();
@@ -193,11 +200,10 @@ function looksLikeAdUrl(line: string): boolean {
 }
 
 /**
- * 按 URL 特征剔除任意位置的 DISCONTINUITY 广告段（片头/中插均覆盖）。
+ * 按 URL 特征剔除任意位置的 DISCONTINUITY 广告段（含片头 B0、中插、片尾全覆盖）。
  * 保守判定：段内**全部分片**都命中广告 URL 特征才整段剔除——只要混入一个
- * 正片分片就放过，避免按时长猜测带来的误伤（正常分段与中插广告时长重叠）。
- * 剔除时保留段前那个 DISCONTINUITY 作正片分段边界，因此不会出现双标记；
- * 段内 EXT-X-KEY / EXT-X-MAP 与片头逻辑同理保留。
+ * 正片分片就放过，避免按时长猜测带来的误伤。
+ * 段内 EXT-X-KEY / EXT-X-MAP 同理保留。
  */
 function stripMarkedAdGroups(m3u8Content: string): string {
   if (!m3u8Content) return '';
@@ -208,32 +214,20 @@ function stripMarkedAdGroups(m3u8Content: string): string {
     return t !== '' && !t.startsWith('#');
   };
 
+  const groups = scanGroups(lines, isDisc, isSegment);
   const drop = new Array<boolean>(lines.length).fill(false);
-  let i = 0;
-  while (i < lines.length) {
-    if (!isDisc(lines[i])) {
-      i += 1;
-      continue;
+  for (const group of groups) {
+    if (group.count === 0) continue;
+    const segLines = lines.slice(group.start, group.end).filter(isSegment);
+    if (!segLines.every(looksLikeAdUrl)) continue;
+    if (group.discLine >= 0) drop[group.discLine] = true;
+    for (let k = group.start; k < group.end; k++) {
+      const t = lines[k].trim();
+      if (t.startsWith('#EXT-X-KEY') || t.startsWith('#EXT-X-MAP')) continue;
+      // 首组保留清单头部标签（#EXTM3U / #EXT-X-VERSION / #EXT-X-TARGETDURATION 等）
+      if (group.discLine < 0 && t.startsWith('#') && !t.startsWith('#EXTINF')) continue;
+      drop[k] = true;
     }
-    let j = i + 1;
-    let count = 0;
-    let allAd = true;
-    while (j < lines.length && !isDisc(lines[j])) {
-      if (isSegment(lines[j])) {
-        count += 1;
-        if (!looksLikeAdUrl(lines[j])) allAd = false;
-      }
-      j += 1;
-    }
-    if (count > 0 && allAd) {
-      drop[i] = true;
-      for (let k = i + 1; k < j; k++) {
-        const t = lines[k].trim();
-        if (t.startsWith('#EXT-X-KEY') || t.startsWith('#EXT-X-MAP')) continue;
-        drop[k] = true;
-      }
-    }
-    i = j;
   }
   if (!drop.some(Boolean)) return m3u8Content;
   return lines.filter((_, idx) => !drop[idx]).join('\n');
@@ -282,9 +276,10 @@ function scanGroups(lines: string[], isDisc: (l: string) => boolean, isSegment: 
 }
 
 /**
- * 剔除反复复用同一组分片地址的短插播：仅当该组位于占主导的正片目录之间，
- * 来自另一目录、时长不超过 30 秒、最多 8 片，并且相同广告组重复出现时才处理。
- * 纯短分片、单次切目录及直播清单都不满足条件。
+ * 剔除反复复用同一组分片地址的短插播（含片头 / 片中 / 片尾）：
+ * 仅当该组来自与占主导的正片目录不同的另一目录、时长 ≤ 30 秒、最多 8 片，
+ * 且相同广告组在整条播放列表中重复出现 ≥ 2 次时才整段剔除。
+ *（修复：之前排除首尾作为候选，导致「片头 + 片尾」或「中插 + 片尾」只剩 1 次候选而漏检。）
  */
 function stripRepeatedInterstitialAdGroups(m3u8Content: string): string {
   const lines = m3u8Content.split('\n');
@@ -318,18 +313,13 @@ function stripRepeatedInterstitialAdGroups(m3u8Content: string): string {
   const isDisc = (line: string) => line.trim() === '#EXT-X-DISCONTINUITY';
   const isSegment = (line: string) => line.trim() !== '' && !line.trim().startsWith('#');
   const groups = scanGroups(lines, isDisc, isSegment);
-  const candidates = groups.flatMap((group, index) => {
-    if (index === 0 || index === groups.length - 1 || group.count < 1 || group.count > 8 || group.seconds <= 0 || group.seconds > 30) return [];
+  const candidates = groups.flatMap((group) => {
+    if (group.count < 1 || group.count > 8 || group.seconds <= 0 || group.seconds > 30) return [];
     const groupUris = lines.slice(group.start, group.end).filter(isSegment).map(segmentUrl);
     if (groupUris.some((url) => !url)) return [];
     const urls = groupUris as URL[];
     const dirs = urls.map((url) => `${url.origin}${url.pathname.slice(0, url.pathname.lastIndexOf('/'))}`);
     if (dirs[0] === mainDirectory || dirs.some((directory) => directory !== dirs[0])) return [];
-    const previous = groups[index - 1];
-    const next = groups[index + 1];
-    const inMainDirectory = (neighbor: AdGroupScan) =>
-      lines.slice(neighbor.start, neighbor.end).filter(isSegment).every((uri) => segmentUrl(uri)?.href.startsWith(mainDirectory));
-    if (!inMainDirectory(previous) || !inMainDirectory(next)) return [];
     return [{ group, signature: urls.map((url) => url.href).join('\n') }];
   });
   const signatureCounts = new Map<string, number>();
@@ -337,17 +327,12 @@ function stripRepeatedInterstitialAdGroups(m3u8Content: string): string {
   const confirmedSignatures = new Set(candidates
     .filter(({ signature }) => (signatureCounts.get(signature) || 0) >= 2)
     .map(({ signature }) => signature));
-  const removed = groups.flatMap((group) => {
-    const urls = lines.slice(group.start, group.end).filter(isSegment).map(segmentUrl);
-    if (urls.some((url) => !url)) return [];
-    const signature = (urls as URL[]).map((url) => url.href).join('\n');
-    return confirmedSignatures.has(signature) ? [{ group }] : [];
-  });
+  const removed = candidates.filter(({ signature }) => confirmedSignatures.has(signature));
   if (!removed.length) return m3u8Content;
 
   const drop = new Set<number>();
   removed.forEach(({ group }) => {
-    drop.add(group.discLine);
+    if (group.discLine >= 0) drop.add(group.discLine);
     for (let i = group.start; i < group.end; i++) {
       const line = lines[i].trim();
       if (!line.startsWith('#EXT-X-KEY') && !line.startsWith('#EXT-X-MAP')) drop.add(i);
@@ -362,9 +347,15 @@ function stripRepeatedInterstitialAdGroups(m3u8Content: string): string {
  * 且普通分组结构相同，所以只在精确的来源/影片上下文中按这条已确认的时间窗过滤。
  * 若时间位置或分组结构发生变化则不处理，避免把规则扩散到其他片目。
  */
+/**
+ * 如意资源（builtin_ruyi / ryiplay）隐形中插广告清理：
+ * 1) 保留《磐石计划：南天门》（vod_id=88825）已核对的 02:48–02:51 时间窗规则；
+ * 2) 2026-12 跨剧集实测（广州风云/心诉/明日乐园/对家和我/恋爱兄妹2 等 5/7 抽样）确认：
+ *    如意资源会在约 7–11 分钟位置同目录硬插一段精确时长签名 `4.000,4.000,4.000,4.000,3.000`
+ *    （19.00s，MPEG-TS SDT continuity_counter 归零重置）的独立 DISCONTINUITY 块。
+ *    仅在「>= 20 个分组 + 多数为 5 片封装 + 非首尾 + 精确命中 1–2 处」严格条件同时成立时剔除。
+ */
 function stripKnownRuyiSeriesAdGroup(m3u8Content: string, adContext?: string): string {
-  if (!/^builtin_ruyi:88825:\d+$/.test(adContext || '')) return m3u8Content;
-
   const lines = m3u8Content.split('\n');
   const isDisc = (line: string) => line.trim() === '#EXT-X-DISCONTINUITY';
   const isSegment = (line: string) => {
@@ -372,24 +363,67 @@ function stripKnownRuyiSeriesAdGroup(m3u8Content: string, adContext?: string): s
     return value !== '' && !value.startsWith('#');
   };
   const groups = scanGroups(lines, isDisc, isSegment);
-  let elapsed = 0;
-  const matches: AdGroupScan[] = [];
-  for (const group of groups) {
-    const startsInWindow = elapsed >= 160 && elapsed <= 180;
-    if (group.discLine >= 0 && startsInWindow && group.seconds >= 18 && group.seconds <= 30 && group.count >= 4 && group.count <= 8) {
-      matches.push(group);
-    }
-    elapsed += group.seconds;
-  }
-  // 只在时间与分组结构唯一吻合时移除；不确定或多重匹配时保留原始清单。
-  if (matches.length !== 1) return m3u8Content;
+  const drop = new Set<number>();
 
-  const target = matches[0];
-  const drop = new Set<number>([target.discLine]);
-  for (let i = target.start; i < target.end; i++) {
-    const value = lines[i].trim();
-    if (!value.startsWith('#EXT-X-KEY') && !value.startsWith('#EXT-X-MAP')) drop.add(i);
+  // 规则 1：《磐石计划：南天门》（88825）专属精确时间窗
+  if (/^builtin_ruyi:88825:\d+$/.test(adContext || '')) {
+    let elapsed = 0;
+    const matches: AdGroupScan[] = [];
+    for (const group of groups) {
+      const startsInWindow = elapsed >= 160 && elapsed <= 180;
+      if (group.discLine >= 0 && startsInWindow && group.seconds >= 18 && group.seconds <= 30 && group.count >= 4 && group.count <= 8) {
+        matches.push(group);
+      }
+      elapsed += group.seconds;
+    }
+    if (matches.length === 1) {
+      const target = matches[0];
+      drop.add(target.discLine);
+      for (let i = target.start; i < target.end; i++) {
+        const value = lines[i].trim();
+        if (!value.startsWith('#EXT-X-KEY') && !value.startsWith('#EXT-X-MAP')) drop.add(i);
+      }
+    }
   }
+
+  // 规则 2：如意资源通用 5 片封装中插精确时长指纹（4,4,4,4,3 = 19.00s）
+  // 即使播放端未传入 builtin_ruyi 上下文，在符合 5 片周期性封装特征时也安全触发
+  if (groups.length >= 20 && lines.some((l) => l.trim() === '#EXT-X-ENDLIST')) {
+    const fiveSegGroups = groups.filter((g) => g.count === 5).length;
+    if (fiveSegGroups / groups.length >= 0.7) {
+      const sigMatches: AdGroupScan[] = [];
+      for (let k = 1; k < groups.length - 1; k++) {
+        const g = groups[k];
+        if (g.discLine < 0 || g.count !== 5) continue;
+        const durs: number[] = [];
+        for (let i = g.start; i < g.end; i++) {
+          const m = lines[i].trim().match(/^#EXTINF:([\d.]+)/);
+          if (m) durs.push(parseFloat(m[1]) || 0);
+        }
+        if (
+          durs.length === 5 &&
+          Math.abs(durs[0] - 4) < 0.005 &&
+          Math.abs(durs[1] - 4) < 0.005 &&
+          Math.abs(durs[2] - 4) < 0.005 &&
+          Math.abs(durs[3] - 4) < 0.005 &&
+          Math.abs(durs[4] - 3) < 0.005
+        ) {
+          sigMatches.push(g);
+        }
+      }
+      if (sigMatches.length >= 1 && sigMatches.length <= 2) {
+        for (const target of sigMatches) {
+          drop.add(target.discLine);
+          for (let i = target.start; i < target.end; i++) {
+            const value = lines[i].trim();
+            if (!value.startsWith('#EXT-X-KEY') && !value.startsWith('#EXT-X-MAP')) drop.add(i);
+          }
+        }
+      }
+    }
+  }
+
+  if (!drop.size) return m3u8Content;
   return lines.filter((_, index) => !drop.has(index)).join('\n');
 }
 

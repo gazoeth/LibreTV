@@ -326,6 +326,16 @@ function isUniformChunkedPackaging(blocks: AdBlock[]): boolean {
   return median <= 10 && smallBlocks / sizes.length >= 0.75;
 }
 
+/**
+ * 2026-12 跨采集站实测捕获的高置信度广告时长签名：
+ * - iKun / 魔都资源共用：3.000,3.000,5.000,3.000,3.000,0.640（17.64s）
+ * - 360 资源：5.000,5.000,5.000,2.567（17.57s）
+ */
+const KNOWN_AD_DURATION_SIGNATURES = new Set([
+  '3.000,3.000,5.000,3.000,3.000,0.640',
+  '5.000,5.000,5.000,2.567',
+]);
+
 /** 判断是否只是普通单调路径目录切换（同一批正片分片存放在相邻路径或仅域名负载均衡） */
 function scoreBlockDetails(
   block: AdBlock,
@@ -340,6 +350,10 @@ function scoreBlockDetails(
   }
   if (isDuplicateSignature) {
     return { score: 10, reasons: ['重复时长签名广告'] };
+  }
+  const blockDurSig = block.segments.map((s) => s.duration.toFixed(3)).join(',');
+  if (KNOWN_AD_DURATION_SIGNATURES.has(blockDurSig)) {
+    return { score: 10, reasons: ['已知采集站广告时长指纹'] };
   }
 
   let score = 0;
