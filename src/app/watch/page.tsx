@@ -37,6 +37,7 @@ import { copyToClipboard } from '@/lib/clipboard';
 import { addFavorite, favoriteKey, removeFavorite, useFavorites } from '@/lib/favorites';
 import { useToast } from '@/components/toast';
 import type { SearchResultItem } from '@/lib/types';
+import type { AdFilterLevel, AdFilterResult } from '@/lib/m3u8';
 
 /**
  * 播放页（唯一入口，替代旧版 watch.html → player.html 跳转链）。
@@ -69,6 +70,12 @@ function WatchContent() {
   const [retryKey, setRetryKey] = useState(0);
   const [switchOpen, setSwitchOpen] = useState(false);
   const [remoteControls, setRemoteControls] = useState<PlayerRemoteControls | null>(null);
+  // 长剧集分组区间定位（每 40 集一段）
+  const EPISODE_GROUP_SIZE = 40;
+  const [episodeGroup, setEpisodeGroup] = useState(0);
+  // 广告拦截反馈与自动连播倒计时
+  const [adStats, setAdStats] = useState<AdFilterResult | null>(null);
+  const [autoNextCountdown, setAutoNextCountdown] = useState<number | null>(null);
 
   const source = resolveSource(store, sourceKey, {
     url: searchParams.get('sourceUrl') || undefined,
@@ -106,6 +113,14 @@ function WatchContent() {
     if (episodes.length > 0) return Math.min(Math.max(indexParam, 0), episodes.length - 1);
     return indexParam;
   }, [episodes, indexParam]);
+
+  useEffect(() => {
+    setAdStats(null);
+    setAutoNextCountdown(null);
+    if (episodes.length > EPISODE_GROUP_SIZE) {
+      setEpisodeGroup(Math.floor(currentIndex / EPISODE_GROUP_SIZE));
+    }
+  }, [sourceKey, vodId, currentIndex, episodes.length]);
 
   const goEpisode = useCallback(
     (index: number) => {
@@ -159,18 +174,40 @@ function WatchContent() {
     [sourceKey, vodId, currentIndex, currentUrl]
   );
 
-  // 自动连播的 800ms 延迟切集要在卸载时取消，避免离开页面后跳转
-  const autoNextTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 自动连播：播完后弹出 3 秒优雅倒计时，可随时取消或立即跳转
+  const autoNextTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const cancelAutoNext = useCallback(() => {
+    if (autoNextTimer.current) {
+      clearInterval(autoNextTimer.current);
+      autoNextTimer.current = null;
+    }
+    setAutoNextCountdown(null);
+  }, []);
+
   useEffect(() => () => {
-    if (autoNextTimer.current) clearTimeout(autoNextTimer.current);
+    if (autoNextTimer.current) {
+      clearInterval(autoNextTimer.current);
+      autoNextTimer.current = null;
+    }
   }, [sourceKey, vodId, currentIndex]);
 
   const handleEnded = useCallback(() => {
     if (vodId) clearProgress(sourceKey, vodId, currentIndex).catch(() => {});
     if (store.autoplayNext && currentIndex < episodes.length - 1) {
-      autoNextTimer.current = setTimeout(() => goEpisode(currentIndex + 1), 800);
+      if (autoNextTimer.current) clearInterval(autoNextTimer.current);
+      let left = 3;
+      setAutoNextCountdown(left);
+      autoNextTimer.current = setInterval(() => {
+        left -= 1;
+        if (left <= 0) {
+          cancelAutoNext();
+          goEpisode(currentIndex + 1);
+        } else {
+          setAutoNextCountdown(left);
+        }
+      }, 1000);
     }
-  }, [store.autoplayNext, currentIndex, episodes.length, goEpisode, sourceKey, vodId]);
+  }, [store.autoplayNext, currentIndex, episodes.length, goEpisode, sourceKey, vodId, cancelAutoNext]);
 
   // Alt+←/→ 集数切换快捷键
   useEffect(() => {
@@ -188,7 +225,16 @@ function WatchContent() {
     return () => document.removeEventListener('keydown', handler);
   }, [currentIndex, episodes.length, goEpisode]);
 
-  const orderedEpisodes = reversed ? [...episodes].map((_, i) => episodes.length - 1 - i) : episodes.map((_, i) => i);
+  const groupCount = Math.ceil(episodes.length / EPISODE_GROUP_SIZE);
+  const orderedEpisodes = useMemo(() => {
+    const base = episodes.length > EPISODE_GROUP_SIZE
+      ? Array.from(
+          { length: Math.min(EPISODE_GROUP_SIZE, episodes.length - episodeGroup * EPISODE_GROUP_SIZE) },
+          (_, i) => episodeGroup * EPISODE_GROUP_SIZE + i
+        )
+      : episodes.map((_, i) => i);
+    return reversed ? [...base].reverse() : base;
+  }, [episodes, episodeGroup, reversed]);
 
   if (!verified) {
     return (
@@ -272,6 +318,7 @@ function WatchContent() {
                     url={currentUrl}
                     title={videoTitle}
                     adFilter={store.adFilter}
+                    adFilterLevel={store.adFilterLevel}
                     autoplayNext={store.autoplayNext}
                     episodeKey={`${sourceKey}:${vodId}:${currentIndex}`}
                     nextUrl={currentIndex + 1 < episodes.length ? episodes[currentIndex + 1] : undefined}
@@ -280,6 +327,7 @@ function WatchContent() {
                     onTimeUpdate={handleProgress}
                     onPause={handleProgress}
                     onEnded={handleEnded}
+                    onAdFiltered={setAdStats}
                     onRequestSwitchSource={() => setSwitchOpen(true)}
                     onRegisterRemoteControls={setRemoteControls}
                   />
@@ -294,12 +342,36 @@ function WatchContent() {
                     )}
                   </div>
                 )}
+                {/* 自动连播倒计时浮层 */}
+                {autoNextCountdown !== null && (
+                  <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 rounded-full border border-accent/40 bg-[#0b0e12]/90 px-4 py-2 text-xs text-white backdrop-blur-md shadow-2xl">
+                    <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
+                    <span>{autoNextCountdown} 秒后自动播放第 {currentIndex + 2} 集</span>
+                    <button
+                      type="button"
+                      className="rounded-full bg-accent px-2.5 py-1 text-[11px] font-semibold text-on-accent hover:bg-accent-hover"
+                      onClick={() => {
+                        cancelAutoNext();
+                        goEpisode(currentIndex + 1);
+                      }}
+                    >
+                      立即播放
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded-full px-2 py-1 text-[11px] text-white/70 hover:text-white"
+                      onClick={cancelAutoNext}
+                    >
+                      取消
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
             {/* 操作栏 */}
             <div className="fd-watch-actions flex flex-wrap items-center gap-2 mt-3">
-              <div className="fd-watch-standard-actions flex flex-wrap items-center gap-2">
+              <div className="fd-watch-standard-actions flex flex-wrap items-center gap-2 w-full">
                 <button className="fd-watch-share btn-ghost btn-sm" onClick={async () => { const ok = await copyToClipboard(window.location.href); toast(ok ? '播放链接已复制' : '复制失败，请从地址栏复制链接', ok ? 'success' : 'error'); }}>分享链接 ↗</button>
                 {vodId && <button className="fd-watch-favorite btn-ghost btn-sm" aria-pressed={isFavorite} onClick={toggleFavorite}>{isFavorite ? '★ 已收藏' : '☆ 收藏影片'}</button>}
                 <button
@@ -316,10 +388,45 @@ function WatchContent() {
                 >
                   下一集
                 </button>
+                {/* 去广告快捷档位控制 */}
+                <div className="fd-watch-ad-chip" role="group" aria-label="切片广告过滤模式">
+                  <span>去广告</span>
+                  {(
+                    [
+                      { id: 'off', label: '关' },
+                      { id: 'conservative', label: '保守' },
+                      { id: 'balanced', label: '均衡' },
+                      { id: 'aggressive', label: '强力' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = opt.id === 'off' ? !store.adFilter : store.adFilter && store.adFilterLevel === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          if (opt.id === 'off') {
+                            store.updateSettings({ adFilter: false });
+                          } else {
+                            store.updateSettings({ adFilter: true, adFilterLevel: opt.id as AdFilterLevel });
+                          }
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {adStats && adStats.removedSegments > 0 && (
+                  <span className="fd-watch-ad-stat" title={adStats.reasons.join(' / ')}>
+                    已拦截 {adStats.removedSegments} 片{adStats.removedSeconds > 0 ? ` · 约 ${Math.round(adStats.removedSeconds)}s` : ''}
+                  </span>
+                )}
                 <label className="fd-watch-autoplay flex items-center gap-1.5 text-xs text-muted ml-auto cursor-pointer">
                   <input
                     type="checkbox"
-                    className="h-3.5 w-3.5 accent-[#2563eb]"
+                    className="h-3.5 w-3.5 accent-accent"
                     checked={store.autoplayNext}
                     onChange={(e) => store.updateSettings({ autoplayNext: e.target.checked })}
                   />
@@ -365,16 +472,39 @@ function WatchContent() {
                 <EmptyState variant="plain" title={detailQuery.isError ? '获取剧集失败' : '暂无剧集信息'} />
               )
             ) : (
-              <div className="fd-episode-grid grid grid-cols-5 lg:grid-cols-4 gap-1.5 max-h-[65vh] overflow-y-auto scrollbar-thin pr-1">
-                {orderedEpisodes.map((realIndex) => (
-                  <EpisodeButton
-                    key={realIndex}
-                    index={realIndex}
-                    active={realIndex === currentIndex}
-                    onClick={() => goEpisode(realIndex)}
-                  />
-                ))}
-              </div>
+              <>
+                {groupCount > 1 && (
+                  <div className="fd-episode-groups" role="tablist" aria-label="集数区间">
+                    {Array.from({ length: groupCount }, (_, g) => {
+                      const from = g * EPISODE_GROUP_SIZE + 1;
+                      const to = Math.min(episodes.length, (g + 1) * EPISODE_GROUP_SIZE);
+                      const active = g === episodeGroup;
+                      return (
+                        <button
+                          key={g}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          className={cn(active && 'is-active')}
+                          onClick={() => setEpisodeGroup(g)}
+                        >
+                          {from}-{to}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="fd-episode-grid grid grid-cols-5 lg:grid-cols-4 gap-1.5 max-h-[65vh] overflow-y-auto scrollbar-thin pr-1">
+                  {orderedEpisodes.map((realIndex) => (
+                    <EpisodeButton
+                      key={realIndex}
+                      index={realIndex}
+                      active={realIndex === currentIndex}
+                      onClick={() => goEpisode(realIndex)}
+                    />
+                  ))}
+                </div>
+              </>
             )}
             <p className="hidden md:block text-[10px] text-faint mt-3 leading-relaxed">
               快捷键：空格 播放/暂停 · ←/→ 快退/快进 5s · ↑/↓ 音量 · F 全屏 · Alt+←/→ 切换集数
