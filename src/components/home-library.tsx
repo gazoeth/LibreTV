@@ -37,7 +37,7 @@ function Poster({ item }: { item: SearchResultItem }) {
   </Link>;
 }
 
-function RecentRow({ type, title, english, homeFeed }: { type: FilmType; title: string; english: string; homeFeed?: HomeCatalogKind }) {
+function RecentRow({ type, title, english, icon, homeFeed }: { type: FilmType; title: string; english: string; icon: string; homeFeed?: HomeCatalogKind }) {
   const { ref, nearby } = useNearby();
   const query = useQuery<FilmCatalog | HomeCatalog>({
     queryKey: ['home-catalog', homeFeed || type],
@@ -50,7 +50,16 @@ function RecentRow({ type, title, english, homeFeed }: { type: FilmType; title: 
     enabled: nearby, staleTime: 120_000, retry: false,
   });
   return <section ref={ref} className="fd-recent-row" aria-label={`近期${title}`}>
-    <div className="fd-row-heading"><div><p className="zip-eyebrow">{english}</p><h3>{title}</h3></div><Link href={`/films?type=${type}`}>{homeFeed ? '进入全片库' : '查看全部'} <span aria-hidden="true">↗</span></Link></div>
+    <div className="fd-row-heading">
+      <div>
+        <p className="zip-eyebrow">{english}</p>
+        <div className="fd-recent-row-head">
+          <span className="fd-recent-row-icon" aria-hidden="true">{icon}</span>
+          <h3>{title}</h3>
+        </div>
+      </div>
+      <Link href={`/films?type=${type}`}>{homeFeed ? '进入全片库' : '查看全部'} <span aria-hidden="true">↗</span></Link>
+    </div>
     {query.isError ? <div className="fd-row-message"><p>这个分类暂时没有响应。</p><button onClick={() => void query.refetch()}>重新加载</button><Link href={`/films?type=${type}`}>进入全片库 ↗</Link></div> : query.data ? <>
       {query.data.list.length ? <div className="fd-home-poster-grid">{query.data.list.slice(0, 12).map(item => <Poster key={`${item.sourceKey}:${item.vodId}`} item={item} />)}</div> : <div className="fd-row-message"><p>暂时没有符合地区和年份条件的内容。</p><Link href={`/films?type=${type}`}>浏览完整分类 ↗</Link></div>}
       <p className="fd-row-provenance">{homeFeed ? `来自${query.data.sources.map(source => source.name).join('、') || '已配置来源'} · 按地区与年份信息筛选` : `来自${(query.data as FilmCatalog).source.name} · 按该来源返回顺序展示`}</p>
@@ -59,18 +68,59 @@ function RecentRow({ type, title, english, homeFeed }: { type: FilmType; title: 
 }
 
 export function RecentLibrary() {
-  const rows: { type: FilmType; title: string; english: string; homeFeed?: HomeCatalogKind }[] = [
-    { type: 'movie', title: '欧美电影', english: 'WESTERN FILMS', homeFeed: 'western-movies' },
-    { type: 'tv', title: '日韩剧', english: 'JAPANESE & KOREAN SERIES', homeFeed: 'east-asian-series' },
-    { type: 'short', title: '短剧', english: 'RECENT SHORTS' },
-    { type: 'variety', title: '2026日韩综艺', english: '2026 JAPANESE & KOREAN SHOWS', homeFeed: 'variety-2026-jpkr' },
-    { type: 'anime', title: '大陆动漫', english: 'CHINESE ANIMATION', homeFeed: 'chinese-anime' },
+  const rows: { type: FilmType; title: string; english: string; icon: string; homeFeed?: HomeCatalogKind }[] = [
+    { type: 'movie', title: '欧美电影', english: 'WESTERN FILMS', icon: '🎬', homeFeed: 'western-movies' },
+    { type: 'tv', title: '日韩剧', english: 'JAPANESE & KOREAN SERIES', icon: '📺', homeFeed: 'east-asian-series' },
+    { type: 'short', title: '短剧', english: 'RECENT SHORTS', icon: '⚡' },
+    { type: 'variety', title: '2026日韩综艺', english: '2026 JAPANESE & KOREAN SHOWS', icon: '✨', homeFeed: 'variety-2026-jpkr' },
+    { type: 'anime', title: '大陆动漫', english: 'CHINESE ANIMATION', icon: '🌀', homeFeed: 'chinese-anime' },
+    { type: 'documentary', title: '纪录片', english: 'DOCUMENTARIES', icon: '🌍' },
+    { type: 'sports', title: '体育赛事', english: 'SPORTS REPLAY', icon: '🏆' },
   ];
-  return <section className="zip-width fd-recent-library" id="recent-updates"><div className="zip-section-heading"><div><p className="zip-eyebrow">LATEST UPDATES</p><h2>近期更新</h2><p className="zip-section-subtitle">从片库直接出发，选中封面即可播放。</p></div><Link className="zip-text-link" href="/films">进入影视片库 ↗</Link></div>{rows.map(row => <RecentRow key={row.type} {...row} />)}</section>;
+  return <section className="zip-width fd-recent-library" id="recent-updates"><div className="zip-section-heading"><div><p className="zip-eyebrow">LATEST UPDATES</p><h2>近期更新</h2><p className="zip-section-subtitle">覆盖电影、剧集、短剧、综艺、动漫、纪录片与体育全分类，选中封面即可直达播放。</p></div><Link className="zip-text-link" href="/films">进入影视片库 ↗</Link></div>{rows.map(row => <RecentRow key={row.type} {...row} />)}</section>;
 }
 
 export function ContinueWatching() {
   const history = useLiveQuery(() => db.history.orderBy('timestamp').reverse().limit(6).toArray(), []);
   if (!history?.length) return null;
-  return <section className="zip-width fd-continue-section"><div className="fd-row-heading"><div><p className="zip-eyebrow">PICK UP WHERE YOU LEFT OFF</p><h2>继续观看</h2></div><small>仅保存在此浏览器</small></div><div className="fd-continue-grid">{history.map(item => <Link key={item.id} href={buildWatchUrl({ sourceKey: item.sourceKey, sourceUrl: item.sourceUrl, vodId: item.vodId, title: item.title, index: item.episodeIndex })}><span className="fd-continue-play" aria-hidden="true">▷</span><div><strong>{item.title}</strong><small>第 {item.episodeIndex + 1} 集{item.duration > 0 ? ` · 已观看 ${Math.min(100, Math.round(item.playbackPosition / item.duration * 100))}%` : ''}</small></div><span aria-hidden="true">↗</span></Link>)}</div></section>;
+  return (
+    <section className="zip-width fd-continue-section">
+      <div className="fd-row-heading">
+        <div>
+          <p className="zip-eyebrow">PICK UP WHERE YOU LEFT OFF</p>
+          <h2>继续观看</h2>
+        </div>
+        <small>仅保存在此浏览器 · 共 {history.length} 条近期记录</small>
+      </div>
+      <div className="fd-continue-grid">
+        {history.map(item => {
+          const pct = item.duration > 0 ? Math.min(100, Math.round((item.playbackPosition / item.duration) * 100)) : 0;
+          return (
+            <Link
+              key={item.id}
+              href={buildWatchUrl({
+                sourceKey: item.sourceKey,
+                sourceUrl: item.sourceUrl,
+                vodId: item.vodId,
+                title: item.title,
+                index: item.episodeIndex,
+              })}
+            >
+              <span className="fd-continue-play" aria-hidden="true">▶</span>
+              <div>
+                <strong>{item.title}</strong>
+                <small>第 {item.episodeIndex + 1} 集{pct > 0 ? ` · 已观看 ${pct}%` : ''}</small>
+                {pct > 0 && (
+                  <div className="fd-continue-progress" aria-hidden="true">
+                    <span style={{ width: `${pct}%` }} />
+                  </div>
+                )}
+              </div>
+              <span aria-hidden="true" className="text-faint text-sm">↗</span>
+            </Link>
+          );
+        })}
+      </div>
+    </section>
+  );
 }

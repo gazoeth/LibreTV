@@ -207,12 +207,14 @@ function TabRow<T extends string>({
 
 // —— 点播源面板 ——
 
-type VodFilter = 'all' | 'enabled' | 'disabled' | 'sub' | 'manual';
+type VodFilter = 'all' | 'enabled' | 'normal' | 'adult' | 'disabled' | 'sub' | 'manual';
 
-// 与直播源面板保持同一组筛选项与顺序：先状态（已启用 / 已停用），后来源（来自订阅 / 手动添加）
+// 与直播源面板保持同一组筛选项与顺序：先状态（已启用 / 常规 / 成人 / 已停用），后来源（来自订阅 / 手动添加）
 const VOD_FILTERS: { id: VodFilter; label: string }[] = [
   { id: 'all', label: '全部' },
   { id: 'enabled', label: '已启用' },
+  { id: 'normal', label: '常规' },
+  { id: 'adult', label: '18+' },
   { id: 'disabled', label: '已停用' },
   { id: 'sub', label: '来自订阅' },
   { id: 'manual', label: '手动添加' },
@@ -236,6 +238,8 @@ function VodSourcesPanel() {
       const fromSub = s.key.startsWith('sub_');
       // 已启用 = 勾选中且当前未被自动停用（即真正在参与搜索的源）
       if (filter === 'enabled' && !(store.selectedKeys.includes(s.key) && !isSourceDisabled(store, s.key))) return false;
+      if (filter === 'normal' && s.isAdult) return false;
+      if (filter === 'adult' && !s.isAdult) return false;
       if (filter === 'disabled' && !isSourceDisabled(store, s.key)) return false;
       if (filter === 'sub' && !fromSub) return false;
       // 手动添加 = 既非订阅导入、也非部署者预置
@@ -564,13 +568,36 @@ function PlaybackPanel() {
       <div className="space-y-3">
         <ToggleRow
           label="广告切片过滤"
-          description="剔除播放列表中的广告分片段落（按分片 URL 特征、片头插入与长片间超短中插识别，不动 DISCONTINUITY 时间轴）"
+          description="融合特征识别与 KVideo 多维评分引擎（CUE 标签、重复时长签名、域名/路径/命名/帧率网格偏离），自动跳过片头与中插广告"
           checked={store.adFilter}
           onChange={(v) => store.updateSettings({ adFilter: v })}
         />
+        {store.adFilter && (
+          <SelectRow
+            label="过滤强度"
+            value={store.adFilterLevel}
+            description={
+              store.adFilterLevel === 'conservative'
+                ? '仅移除已核验 URL 特征、CUE 标签与重复签名广告，最稳妥零误杀'
+                : store.adFilterLevel === 'aggressive'
+                  ? '强力识别伪装中插（含 NTSC/24fps 帧率网格差异与短块偏离），个别多段片源如异常可调回均衡'
+                  : '推荐：在零误杀规则上叠加域名/路径/命名与时长偏离评分，平衡去广告率与安全性'
+            }
+            onChange={(v) =>
+              store.updateSettings({
+                adFilterLevel: v as 'conservative' | 'balanced' | 'aggressive',
+              })
+            }
+            options={[
+              { value: 'conservative', label: '保守', hint: '零误杀优先' },
+              { value: 'balanced', label: '均衡（推荐）', hint: 'KVideo 多维评分' },
+              { value: 'aggressive', label: '强力', hint: '激进拦截伪装插播' },
+            ]}
+          />
+        )}
         <ToggleRow
           label="自动连播"
-          description="单集播放结束后自动播放下一集"
+          description="单集播放结束后弹出倒计时并自动播放下一集"
           checked={store.autoplayNext}
           onChange={(v) => store.updateSettings({ autoplayNext: v })}
         />

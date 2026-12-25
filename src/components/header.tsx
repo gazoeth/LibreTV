@@ -56,7 +56,7 @@ export function Header({ showSearch = false, landing = false }: { showSearch?: b
         <div className="fd-header-inner max-w-6xl mx-auto px-4 h-14 flex items-center gap-3">
           <Link href="/" onClick={closeLandingSearch} aria-label="FreeDY 首页" className={cn('flex items-center shrink-0', landing && 'zip-header-brand')}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icons/freedy-mark.svg?v=2" alt="FreeDY D 标志" className={cn('w-7 h-7', landing && 'zip-header-logo')} />
+            <img src="/icons/freedy-mark.svg?v=3" alt="FreeDY D 标志" className={cn('w-7 h-7', landing && 'zip-header-logo')} />
             <span className="fd-brand-word">Free<span>DY</span></span>
           </Link>
 

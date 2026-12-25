@@ -33,7 +33,21 @@ export function HomeLanding({
   const envSources = useAppStore((state) => state.envSources);
   const selectedKeys = useAppStore((state) => state.selectedKeys);
   const builtinSources = envSources.filter((source) => source.key.startsWith('builtin_'));
+  const normalSources = builtinSources.filter((source) => !source.isAdult);
+  const adultSources = builtinSources.filter((source) => source.isAdult);
   const enabledSourceCount = builtinSources.filter((source) => selectedKeys.includes(source.key)).length;
+
+  const CATEGORY_DOCK = [
+    { href: '/films?type=movie', icon: '🎬', label: '电影', hint: '院线/热片' },
+    { href: '/films?type=tv', icon: '📺', label: '电视剧', hint: '热播剧集' },
+    { href: '/films?type=short', icon: '⚡', label: '短剧', hint: '爽感快看' },
+    { href: '/films?type=variety', icon: '✨', label: '综艺', hint: '下饭热综' },
+    { href: '/films?type=anime', icon: '🌀', label: '动漫', hint: '新番国创' },
+    { href: '/films?type=documentary', icon: '🌍', label: '纪录片', hint: '纪实精选' },
+    { href: '/films?type=sports', icon: '🏆', label: '体育', hint: '赛事回看' },
+    { href: '/tv', icon: '📡', label: '全球电视', hint: 'LIVE', live: true },
+    { href: '/radio', icon: '📻', label: '广播电台', hint: '在线听' },
+  ];
 
   const pickSearch = (title: string) => {
     onInputChange(title);
@@ -151,6 +165,15 @@ export function HomeLanding({
 
       <HistoryPanel open={historyOpen} onClose={() => setHistoryOpen(false)} />
       <div className="zip-main">
+        <nav className="zip-width fd-category-dock" aria-label="全站内容分类快捷导航">
+          {CATEGORY_DOCK.map((item) => (
+            <Link key={item.href} href={item.href} className={cn('fd-category-pill', item.live && 'is-live')}>
+              <i aria-hidden="true">{item.icon}</i>
+              <strong>{item.label}</strong>
+              <span>{item.hint}</span>
+            </Link>
+          ))}
+        </nav>
         <ContinueWatching />
         <section className="zip-section zip-width" id="recommendations">
           <div className="zip-section-heading">
@@ -189,16 +212,20 @@ export function HomeLanding({
           <details className="fd-discover-sources">
             <summary>
               <span className="fd-discover-source-label"><span className="zip-live-dot" />内置点播源</span>
-              <span className="fd-discover-source-count">{builtinSources.length ? `${builtinSources.length} 个来源 · ${enabledSourceCount} 个已选择` : '正在载入来源'}</span>
+              <span className="fd-discover-source-count">
+                {builtinSources.length
+                  ? `${builtinSources.length} 个来源（常规 ${normalSources.length} / 18+ ${adultSources.length}）· ${enabledSourceCount} 个已启用`
+                  : '正在载入来源'}
+              </span>
               <span className="fd-discover-source-expand">查看来源 <span aria-hidden="true">＋</span></span>
             </summary>
             <div className="fd-discover-source-content">
-              <p>一次搜索比较多个来源。在顶部「设置 → 源管理 → 点播源」调整选择；以下为当前内置列表，选中状态不代表实时可用。</p>
+              <p>已整合全量常规与 18+ 分类源。在顶部「设置 → 源管理 → 点播源」可按「常规 / 18+」筛选并自由启停；以下为当前内置列表。</p>
               <ul>
                 {builtinSources.map((source) => (
                   <li key={source.key}>
-                    <span>{source.name}</span>
-                    <small>{selectedKeys.includes(source.key) ? '已选择' : '未选择'}{source.enabledByDefault === false ? ' · 默认关闭' : ''}</small>
+                    <span>{source.name}{source.isAdult ? ' · 18+' : ''}</span>
+                    <small>{selectedKeys.includes(source.key) ? '已启用' : '未启用'}{source.enabledByDefault === false ? ' · 默认关闭' : ''}</small>
                   </li>
                 ))}
               </ul>

@@ -13,7 +13,7 @@ import {
 import { loadCacheSettings } from '@/lib/video-cache';
 import { formatTime } from '@/lib/utils';
 import { getHlsPlaybackEngine, prefersNativeHls } from '@/lib/player-compat';
-import { proxyBaseForAdFilter } from '@/lib/m3u8';
+import { proxyBaseForAdFilter, type AdFilterLevel, type AdFilterResult } from '@/lib/m3u8';
 
 /**
  * 播放器外壳：ArtPlayer + hls.js（旧版 player.js 的 React 化）。
@@ -29,6 +29,8 @@ interface PlayerShellProps {
   url: string;
   title: string;
   adFilter: boolean;
+  /** KVideo 多维评分广告过滤强度 */
+  adFilterLevel?: AdFilterLevel;
   autoplayNext: boolean;
   /** 剧集标识 `${source}:${vodId}:${episodeIndex}`（片段缓存按集淘汰的分组键） */
   episodeKey?: string;
@@ -40,6 +42,8 @@ interface PlayerShellProps {
   onTimeUpdate?: (position: number, duration: number) => void;
   onEnded?: () => void;
   onPause?: (position: number, duration: number) => void;
+  /** 广告过滤结果回调：供播放页展示本次拦截段数与时长 */
+  onAdFiltered?: (stats: AdFilterResult) => void;
   /** 恢复策略判源不可用（重试耗尽/格式硬失败）时回调：父级弹出换源面板 */
   onRequestSwitchSource?: (reason: string) => void;
   /** 提供给电视遥控按钮的稳定播放控制接口。 */
@@ -56,6 +60,7 @@ export function PlayerShell({
   url,
   title,
   adFilter,
+  adFilterLevel = 'balanced',
   autoplayNext,
   episodeKey,
   nextUrl,
@@ -64,6 +69,7 @@ export function PlayerShell({
   onTimeUpdate,
   onEnded,
   onPause,
+  onAdFiltered,
   onRequestSwitchSource,
   onRegisterRemoteControls,
 }: PlayerShellProps) {
@@ -76,18 +82,27 @@ export function PlayerShell({
   const startupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [error, setError] = useState('');
   const [hint, setHint] = useState('');
-  // 起播前的品牌占位图（沿用旧版 nomedia 素材），实际开始播放后隐藏
+  // 起播前的品牌占位图，实际开始播放后隐藏
   const [showPoster, setShowPoster] = useState(true);
+  // 吸收自 KVideo：精细卡顿检测指示、分辨率自动徽章、切片广告拦截反馈徽章
+  const [isStalled, setIsStalled] = useState(false);
+  const [resolutionLabel, setResolutionLabel] = useState('');
+  const [resolutionVisible, setResolutionVisible] = useState(false);
+  const [adBadge, setAdBadge] = useState('');
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const adBadgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const adTotalRef = useRef({ segments: 0, seconds: 0 });
+  const resolutionLabelRef = useRef('');
 
   // 始终持有最新 props/回调，避免重建播放器
   const propsRef = useRef({
-    url, title, adFilter, autoplayNext, episodeKey, nextUrl, nextEpisodeKey,
-    getRestorePosition, onTimeUpdate, onEnded, onPause, onRequestSwitchSource, onRegisterRemoteControls,
+    url, title, adFilter, adFilterLevel, autoplayNext, episodeKey, nextUrl, nextEpisodeKey,
+    getRestorePosition, onTimeUpdate, onEnded, onPause, onAdFiltered, onRequestSwitchSource, onRegisterRemoteControls,
   });
   propsRef.current = {
-    url, title, adFilter, autoplayNext, episodeKey, nextUrl, nextEpisodeKey,
-    getRestorePosition, onTimeUpdate, onEnded, onPause, onRequestSwitchSource, onRegisterRemoteControls,
+    url, title, adFilter, adFilterLevel, autoplayNext, episodeKey, nextUrl, nextEpisodeKey,
+    getRestorePosition, onTimeUpdate, onEnded, onPause, onAdFiltered, onRequestSwitchSource, onRegisterRemoteControls,
   };
 
   // 跨集共享、每次换集重置的播放链路状态
@@ -112,6 +127,45 @@ export function PlayerShell({
     setHint(text);
     if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
     hintTimerRef.current = setTimeout(() => setHint(''), 2500);
+  };
+
+  const flashResolutionBadge = (label?: string) => {
+    const next = label ?? resolutionLabelRef.current;
+    if (!next) return;
+    resolutionLabelRef.current = next;
+    setResolutionLabel(next);
+    setResolutionVisible(true);
+    if (resTimerRef.current) clearTimeout(resTimerRef.current);
+    resTimerRef.current = setTimeout(() => setResolutionVisible(false), 4500);
+  };
+
+  const formatResolution = (width: number, height: number): string => {
+    const maxDim = Math.max(width, height);
+    if (maxDim >= 3800 || height >= 2100) return '4K UHD';
+    if (maxDim >= 2500 || height >= 1400) return '2K QHD';
+    if (maxDim >= 1800 || height >= 1000) return '1080P FHD';
+    if (maxDim >= 1200 || height >= 700) return '720P HD';
+    if (height >= 480) return '480P SD';
+    return width && height ? `${width}×${height}` : '';
+  };
+
+  const handleAdFiltered = (stats: AdFilterResult) => {
+    adTotalRef.current = {
+      segments: adTotalRef.current.segments + stats.removedSegments,
+      seconds: Math.round((adTotalRef.current.seconds + stats.removedSeconds) * 10) / 10,
+    };
+    const totalSec = Math.round(adTotalRef.current.seconds);
+    const label = totalSec > 0
+      ? `已跳过 ${adTotalRef.current.segments} 片插播 · 约 ${totalSec}s`
+      : `已跳过 ${adTotalRef.current.segments} 片插播`;
+    setAdBadge(label);
+    if (adBadgeTimerRef.current) clearTimeout(adBadgeTimerRef.current);
+    adBadgeTimerRef.current = setTimeout(() => setAdBadge(''), 6500);
+    propsRef.current.onAdFiltered?.({
+      ...stats,
+      removedSegments: adTotalRef.current.segments,
+      removedSeconds: adTotalRef.current.seconds,
+    });
   };
 
   const requestPlayback = (video: HTMLVideoElement, fromClick = false) => {
@@ -149,8 +203,13 @@ export function PlayerShell({
       startLevel: -1,
       abrEwmaDefaultEstimate: 500_000,
       appendErrorMaxRetry: 5,
-      // 组合 loader：广告过滤（blockAd 随设置）+ 片段缓存命中（cacheEnabled）
-      loader: createHlsLoader(Hls, { blockAd: p.adFilter, adContext: p.episodeKey }) as unknown as HlsConfig['loader'],
+      // 组合 loader：广告过滤（blockAd + KVideo 评分强度）+ 片段缓存命中（cacheEnabled）
+      loader: createHlsLoader(Hls, {
+        blockAd: p.adFilter,
+        adFilterLevel: p.adFilterLevel,
+        adContext: p.episodeKey,
+        onAdFiltered: handleAdFiltered,
+      }) as unknown as HlsConfig['loader'],
     };
   };
 
@@ -200,7 +259,7 @@ export function PlayerShell({
       nativeHlsRef.current = true;
       const filteredProxy = propsRef.current.adFilter && allowProxyFallback && !mediaUrl.startsWith('/api/proxy');
       const nativeUrl = filteredProxy
-        ? `${proxyBaseForAdFilter(true, propsRef.current.episodeKey)}${encodeURIComponent(mediaUrl)}`
+        ? `${proxyBaseForAdFilter(true, propsRef.current.episodeKey, propsRef.current.adFilterLevel)}${encodeURIComponent(mediaUrl)}`
         : mediaUrl;
       const fallbackPlayback = () => {
         if (filteredProxy) {
@@ -210,7 +269,7 @@ export function PlayerShell({
         }
         if (allowProxyFallback && !mediaUrl.startsWith('/api/proxy')) {
           showHint('直连失败，改用代理重试...');
-          setupHls(video, `${proxyBaseForAdFilter(propsRef.current.adFilter, propsRef.current.episodeKey)}${encodeURIComponent(mediaUrl)}`, false);
+          setupHls(video, `${proxyBaseForAdFilter(propsRef.current.adFilter, propsRef.current.episodeKey, propsRef.current.adFilterLevel)}${encodeURIComponent(mediaUrl)}`, false);
         } else {
           setError('视频播放失败，请尝试其他视频源');
         }
@@ -285,7 +344,7 @@ export function PlayerShell({
             (decision.attempt >= 2 || data.details === 'manifestLoadError')
           ) {
             showHint('直连失败，改用代理重试...');
-            const proxyUrl = `${proxyBaseForAdFilter(propsRef.current.adFilter, propsRef.current.episodeKey)}${encodeURIComponent(mediaUrl)}`;
+            const proxyUrl = `${proxyBaseForAdFilter(propsRef.current.adFilter, propsRef.current.episodeKey, propsRef.current.adFilterLevel)}${encodeURIComponent(mediaUrl)}`;
             setupHls(video, proxyUrl, false);
             return;
           }
@@ -329,6 +388,12 @@ export function PlayerShell({
     getVideoPrefetcher().stop();
     setError('');
     setShowPoster(true);
+    setIsStalled(false);
+    resolutionLabelRef.current = '';
+    setResolutionLabel('');
+    setResolutionVisible(false);
+    setAdBadge('');
+    adTotalRef.current = { segments: 0, seconds: 0 };
     const art = artRef.current;
     if (!art) return;
     setupHls(art.video, targetUrl, true);
@@ -369,7 +434,7 @@ export function PlayerShell({
       playsInline: true,
       airplay: true,
       hotkey: false,
-      theme: '#2563eb',
+      theme: '#c6ef49',
       lang: navigator.language.toLowerCase().startsWith('zh') ? 'zh-cn' : 'en',
       moreVideoAttr: { playsInline: true },
       customType: {
@@ -393,13 +458,25 @@ export function PlayerShell({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (art as any).title = propsRef.current.title;
       } catch { /* 忽略 */ }
+      const label = formatResolution(art.video.videoWidth, art.video.videoHeight);
+      if (label) flashResolutionBadge(label);
+    });
+
+    art.on('video:resize', () => {
+      const label = formatResolution(art.video.videoWidth, art.video.videoHeight);
+      if (label) flashResolutionBadge(label);
     });
 
     art.on('video:playing', () => {
       if (startupTimerRef.current) clearTimeout(startupTimerRef.current);
       playbackStartedRef.current = true;
       setShowPoster(false);
+      setIsStalled(false);
       if (nativeHlsRef.current) mediaHealthyRef.current = true;
+      if (!resolutionLabelRef.current) {
+        const label = formatResolution(art.video.videoWidth, art.video.videoHeight);
+        if (label) flashResolutionBadge(label);
+      }
       // 仅在媒体真正恢复（有分片进入 buffer）后清错误遮罩：
       // 否则「视频轨挂了、音频轨先播出来」时会清掉遮罩，留下黑屏假死态
       if (mediaHealthyRef.current) setError('');
@@ -526,6 +603,26 @@ export function PlayerShell({
     el?.addEventListener('touchmove', onTouchMove, { passive: false });
     el?.addEventListener('contextmenu', onContextMenu);
 
+    // 吸收自 KVideo useStallDetection：播放中 currentTime 停滞超过 350ms 时轻量提示缓冲
+    let lastObservedTime = 0;
+    let lastMoveAt = Date.now();
+    const stallInterval = setInterval(() => {
+      const video = art.video;
+      if (!video || video.paused || video.ended || !playbackStartedRef.current) {
+        lastObservedTime = video?.currentTime ?? 0;
+        lastMoveAt = Date.now();
+        setIsStalled(false);
+        return;
+      }
+      if (video.currentTime !== lastObservedTime) {
+        lastObservedTime = video.currentTime;
+        lastMoveAt = Date.now();
+        setIsStalled(false);
+      } else if (Date.now() - lastMoveAt > 350) {
+        setIsStalled(true);
+      }
+    }, 150);
+
     // 卸载与页面隐藏时保存进度
     const saveOnHide = () => {
       if (document.visibilityState === 'hidden') {
@@ -535,6 +632,7 @@ export function PlayerShell({
     document.addEventListener('visibilitychange', saveOnHide);
 
     return () => {
+      clearInterval(stallInterval);
       // 卸载前刷一次最终进度，避免丢失最后几秒。
       // 已自然播完的集数不回写，避免覆盖 onEnded 里清除的「已看完」记录
       if (!endedRef.current) {
@@ -545,6 +643,8 @@ export function PlayerShell({
       document.removeEventListener('keydown', shortcuts);
       document.removeEventListener('visibilitychange', saveOnHide);
       if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
+      if (resTimerRef.current) clearTimeout(resTimerRef.current);
+      if (adBadgeTimerRef.current) clearTimeout(adBadgeTimerRef.current);
       el?.removeEventListener('touchstart', onTouchStart);
       el?.removeEventListener('touchend', onTouchEnd);
       el?.removeEventListener('touchcancel', onTouchEnd);
@@ -572,7 +672,7 @@ export function PlayerShell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url]);
 
-  // —— 广告过滤开关变化：重建 HLS loader（无需重建整个播放器） ——
+  // —— 广告过滤开关或强度变化：重建 HLS loader（无需重建整个播放器） ——
   const firstAdFilterRef = useRef(true);
   useEffect(() => {
     if (firstAdFilterRef.current) { firstAdFilterRef.current = false; return; }
@@ -581,24 +681,29 @@ export function PlayerShell({
       loadEpisode(currentMediaUrlRef.current || propsRef.current.url);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adFilter]);
+  }, [adFilter, adFilterLevel]);
 
   return (
-    <div className="relative w-full h-full">
+    <div
+      className="relative w-full h-full"
+      onPointerMove={() => {
+        if (!showPoster && !error) flashResolutionBadge();
+      }}
+    >
       <div ref={containerRef} className="w-full h-full" style={{ WebkitTouchCallout: 'none' }} />
       {showPoster && !error && (
         <div
-          className="absolute inset-0 bg-black pointer-events-none"
+          className="absolute inset-0 bg-[#07090b] pointer-events-none"
           style={{
-            backgroundImage: 'url(/player-poster.svg)',
-            backgroundSize: 'contain',
+            backgroundImage: 'url(/player-poster.svg?v=3)',
+            backgroundSize: 'cover',
             backgroundPosition: 'center',
             backgroundRepeat: 'no-repeat',
           }}
         >
           <button
             type="button"
-            className="pointer-events-auto absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent px-7 py-4 text-black font-semibold shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+            className="pointer-events-auto absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 inline-flex items-center gap-2 rounded-full bg-accent px-7 py-3.5 text-on-accent font-bold tracking-tight shadow-[0_14px_40px_rgba(198,239,73,0.32)] transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
             onClick={() => {
               const video = artRef.current?.video as HTMLVideoElement | undefined;
               if (!video) return;
@@ -606,27 +711,58 @@ export function PlayerShell({
             }}
             aria-label="播放视频"
           >
-            ▶ 点击播放
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11.1-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z" />
+            </svg>
+            立即播放
           </button>
+        </div>
+      )}
+      {/* 精细卡顿缓冲指示（KVideo useStallDetection） */}
+      {isStalled && !showPoster && !error && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div className="flex items-center gap-2.5 rounded-full bg-black/65 px-4 py-2 text-xs text-white/90 backdrop-blur-md border border-white/15 shadow-xl">
+            <span className="h-3.5 w-3.5 rounded-full border-2 border-white/25 border-t-[#c6ef49] animate-spin" />
+            正在缓冲…
+          </div>
+        </div>
+      )}
+      {/* 分辨率自动徽章（KVideo useResolutionBadge） */}
+      {resolutionLabel && !showPoster && !error && (
+        <div
+          className={`pointer-events-none absolute top-3.5 left-3.5 rounded-full border border-white/15 bg-black/55 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-white/95 backdrop-blur-md transition-opacity duration-300 ${
+            resolutionVisible ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          {resolutionLabel}
+        </div>
+      )}
+      {/* 广告拦截统计徽章 */}
+      {adBadge && !error && (
+        <div className="pointer-events-none absolute top-3.5 right-3.5 inline-flex items-center gap-1.5 rounded-full border border-[#c6ef49]/40 bg-black/65 px-3 py-1 text-[11px] font-medium text-[#d8f686] backdrop-blur-md shadow-lg">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#c6ef49]" />
+          {adBadge}
         </div>
       )}
       {error && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80">
-          <p className="text-danger text-sm">{error}</p>
-          <button className="btn-ghost text-xs" onClick={() => loadEpisode(propsRef.current.url)}>
-            重试当前线路
-          </button>
-          {onRequestSwitchSource && <button className="btn-primary text-xs mt-1" onClick={() => onRequestSwitchSource('当前线路播放失败')}>检测其他线路</button>}
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#07090b]/88 backdrop-blur-sm p-4 text-center">
+          <p className="text-danger text-sm font-medium">{error}</p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button className="btn-ghost text-xs" onClick={() => loadEpisode(propsRef.current.url)}>
+              重试当前线路
+            </button>
+            {onRequestSwitchSource && <button className="btn-primary text-xs" onClick={() => onRequestSwitchSource('当前线路播放失败')}>检测其他线路</button>}
+          </div>
         </div>
       )}
       {hint && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-black/70 text-white text-sm px-3 py-1.5 rounded-full pointer-events-none animate-fade-in">
+        <div className="absolute top-12 left-1/2 -translate-x-1/2 bg-black/75 border border-white/10 text-white text-xs px-3.5 py-1.5 rounded-full backdrop-blur-md pointer-events-none">
           {hint}
         </div>
       )}
-      {autoplayNext && !error && (
-        <div className="absolute bottom-16 right-3 text-[10px] text-muted bg-black/50 px-2 py-0.5 rounded pointer-events-none">
-          自动连播已开启
+      {autoplayNext && !error && !showPoster && (
+        <div className="absolute bottom-16 right-3 text-[10px] text-white/75 bg-black/55 border border-white/10 px-2.5 py-1 rounded-full backdrop-blur-sm pointer-events-none">
+          自动连播
         </div>
       )}
     </div>
