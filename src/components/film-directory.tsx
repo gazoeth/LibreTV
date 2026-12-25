@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Header } from './header';
 import { DetailModal } from './detail-modal';
-import { VideoCard } from './video-card';
+import { FilmPosterCard } from './film-poster-card';
 import { useAuth } from './auth';
 import { FILM_TYPES, isFilmType, type FilmCatalog } from '@/lib/film-types';
 import type { SearchResultItem } from '@/lib/types';
@@ -43,9 +43,13 @@ export function FilmDirectory() {
   useEffect(() => { setAreaFilter(''); setYearFilter(''); setSortOrder('latest'); }, [type, page, sourceKey, categoryKey]);
   const [search, setSearch] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [healthOpen, setHealthOpen] = useState(false);
   useEffect(() => {
     const media = window.matchMedia('(min-width: 761px)');
-    const sync = () => setFiltersOpen(media.matches);
+    const sync = () => {
+      // 默认收起大面积筛选抽屉，把首屏视觉重心留给海报墙
+      if (!media.matches) setFiltersOpen(false);
+    };
     sync();
     return subscribeMediaQueryChange(media, sync);
   }, []);
@@ -169,29 +173,346 @@ export function FilmDirectory() {
     if (!controller.signal.aborted) setChecking(false);
   }
   const healthValues = Object.values(health);
+  const okSourceCount = healthValues.filter(h => h.state === 'ok').length;
+  const activeFilterCount = (areaFilter ? 1 : 0) + (yearFilter ? 1 : 0) + (sortOrder !== 'latest' ? 1 : 0);
 
-  return <div className="zip-home fd-films min-h-screen"><Header landing /><main className="fd-films-shell">
-    <section className="fd-films-library" aria-labelledby="film-title"><nav className="fd-films-tabs" aria-label="影视分类">{FILM_TYPES.map(t => <Link key={t.key} href={`/films?type=${t.key}`} aria-current={type === t.key ? 'page' : undefined}><span aria-hidden="true">{FILM_TYPE_ICONS[t.key] || '🎞'}</span>{t.name}</Link>)}</nav>
-      <div className="fd-films-topbar"><div className="fd-films-heading"><div><p className="zip-eyebrow">CATEGORY LIBRARY</p><h1 id="film-title">{current.name}<span>{current.caption}</span></h1></div><Link href="/?focus=search">搜索片名 ↗</Link></div><form className="fd-films-search" onSubmit={e => { e.preventDefault(); if (search.trim()) router.push(`/?s=${encodeURIComponent(search.trim())}`); }}><label htmlFor="films-search">搜索所有影视来源</label><div><span aria-hidden="true">⌕</span><input id="films-search" value={search} onChange={e => setSearch(e.target.value)} placeholder="搜索电影、剧集、动漫…" type="search" maxLength={120} /><button disabled={!search.trim()} type="submit">搜索 <span aria-hidden="true">↗</span></button></div></form></div>
-      <details className="fd-films-health"><summary><span><i aria-hidden="true">⌁</i> 来源健康状态</span><span>{healthValues.length ? `${healthValues.filter(h => h.state === 'ok').length} 个正常 · ${healthValues.filter(h => h.state === 'empty').length} 个无结果 · ${healthValues.filter(h => h.state === 'error').length} 个不可用` : '展开检测来源'} <b aria-hidden="true">＋</b></span></summary><div className="fd-films-health-intro"><p>{aggregated ? '聚合前 12 个优选来源的完整分类；稀疏父分类自动合并主要子分类并按最新更新排序。同名同年合并。' : '检测当前分类的目录响应；影片是否可播，请在播放页检测。'}</p><button onClick={checkSources} disabled={!data || aggregated || data.type !== type || checking}>{aggregated ? (aggregatePending ? '目录检测中…' : '随目录自动检测') : checking ? '正在逐条检测…' : healthValues.length ? '重新检测' : '检测所有来源'}</button></div><div className="fd-films-health-grid">{data?.sources.map(source => { const result = health[source.key]; return <button key={source.key} className={result ? `is-${result.state}` : ''} onClick={() => navigate({ source: source.key, category: undefined, page: '1' })} aria-pressed={data.source.key === source.key}><i aria-hidden="true">{result?.state === 'ok' ? '✓' : result?.state === 'error' ? '×' : '○'}</i><span><strong>{source.name}</strong><small>{result?.category && <>{result.category} · </>}{result?.state === 'checking' ? '检测中' : result?.state === 'error' ? '暂时不可用' : result ? `${result.count} 个结果` : '尚未检测'}</small></span>{result?.ms !== undefined && <em>{(result.ms / 1000).toFixed(1)}s</em>}</button>; })}</div></details>
-      <div className="fd-films-controls"><label>内容来源<select value={params.get('source') || ''} onChange={e => navigate({ source: e.target.value, category: undefined, page: '1' })}><option value="">聚合来源 · 优选 12 条</option><optgroup label="常用点播来源">{ZIP0_LINE_KEYS.map((key, i) => { const source = data?.sources.find(s => s.key === key); return source ? <option key={key} value={key}>线路 {i + 1} · {source.name}</option> : null; })}</optgroup><optgroup label="其他点播来源">{data?.sources.filter(s => !ZIP0_LINE_KEYS.some(key => key === s.key)).map(s => <option key={s.key} value={s.key}>{s.name}</option>)}</optgroup></select></label><label>细分类型<select value={params.get('category') || data?.category || ''} onChange={e => navigate({ category: e.target.value, source: data?.source.key, page: '1' })} disabled={!data || aggregated || fetching}>{aggregated && <option value="">选择单一来源后筛选</option>}{data?.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>{!aggregated && <button onClick={() => catalog.refetch()} disabled={fetching}>{fetching ? '正在读取…' : '刷新片库 ↻'}</button>}</div>
-      {data && data.categories.length > 1 && <nav className="fd-films-subcategories" aria-label="细分类型">{data.categories.map(category => <button key={category.id} aria-pressed={String(data.category) === String(category.id)} disabled={fetching} onClick={() => navigate({ category: String(category.id), source: data.source.key, page: '1' })}>{category.name}</button>)}</nav>}
-      <details className="fd-films-filter-disclosure" open={filtersOpen} onToggle={event => setFiltersOpen(event.currentTarget.open)}><summary><strong>地区、年份与排序</strong><span>筛选本页结果 <b aria-hidden="true">＋</b></span></summary><section className="fd-films-filters" aria-label="筛选本页影片"><div className="fd-films-filter-note"><span>仅筛选本页已加载结果</span><span>{visibleItems.length} 部符合 · 已加载 {loadedItems.length} 部</span></div><div className="fd-films-filter-row"><strong>地区</strong><div><button aria-pressed={!areaFilter} onClick={() => setAreaFilter('')}>全部地区</button>{areas.map(area => <button key={area} aria-pressed={areaFilter === area} onClick={() => setAreaFilter(area)}>{area}</button>)}<button aria-pressed={areaFilter === '__unknown'} onClick={() => setAreaFilter('__unknown')}>地区未知</button></div></div><div className="fd-films-filter-row"><strong>年份</strong><div><button aria-pressed={!yearFilter} onClick={() => setYearFilter('')}>全部年份</button>{years.filter(year => year >= currentYear - 1).map(year => <button key={year} aria-pressed={yearFilter === String(year)} onClick={() => setYearFilter(String(year))}>{year === currentYear ? `今年 · ${year}` : year === currentYear - 1 ? `去年 · ${year}` : year}</button>)}{decades.map(decade => <button key={decade} aria-pressed={yearFilter === `decade:${decade}`} onClick={() => setYearFilter(`decade:${decade}`)}>{decade} 年代</button>)}<button aria-pressed={yearFilter === '__unknown'} onClick={() => setYearFilter('__unknown')}>年份未知</button></div></div><div className="fd-films-filter-row"><strong>排序</strong><div><button aria-pressed={sortOrder === 'latest'} onClick={() => setSortOrder('latest')}>最新更新</button><button aria-pressed={sortOrder === 'year'} onClick={() => setSortOrder('year')}>年份较新</button><button aria-pressed={sortOrder === 'source'} onClick={() => setSortOrder('source')}>来源顺序</button>{(areaFilter || yearFilter || sortOrder !== 'latest') && <button className="fd-films-filter-clear" onClick={clearFilters}>清除筛选 ↻</button>}</div></div></section></details>
-      {(areaFilter || yearFilter || sortOrder !== 'latest') && (
-        <div className="fd-films-active-chips" aria-label="当前生效的筛选条件">
-          {areaFilter && <button type="button" onClick={() => setAreaFilter('')}>地区：{areaFilter === '__unknown' ? '未知' : areaFilter} ×</button>}
-          {yearFilter && <button type="button" onClick={() => setYearFilter('')}>年份：{yearFilter === '__unknown' ? '未知' : yearFilter.startsWith('decade:') ? `${yearFilter.slice(7)}年代` : yearFilter} ×</button>}
-          {sortOrder !== 'latest' && <button type="button" onClick={() => setSortOrder('latest')}>排序：{sortOrder === 'year' ? '年份较新' : '来源顺序'} ×</button>}
-          <button type="button" className="fd-films-chip-reset" onClick={clearFilters}>重置全部</button>
+  return <div className="zip-home fd-films min-h-screen">
+    <Header landing />
+    <main className="fd-films-shell">
+      <section className="fd-films-library" aria-labelledby="film-title">
+        {/* 顶部 Sticky 磨砂分类导航条：左侧 7 大分类胶囊，右侧紧凑片库搜索 */}
+        <div className="fd-films-dock">
+          <nav className="fd-films-tabs" aria-label="影视分类">
+            {FILM_TYPES.map(t => (
+              <Link
+                key={t.key}
+                href={`/films?type=${t.key}`}
+                aria-current={type === t.key ? 'page' : undefined}
+              >
+                <span aria-hidden="true">{FILM_TYPE_ICONS[t.key] || '🎞'}</span>
+                {t.name}
+              </Link>
+            ))}
+          </nav>
+          <form
+            className="fd-films-search-mini"
+            onSubmit={e => {
+              e.preventDefault();
+              if (search.trim()) router.push(`/?s=${encodeURIComponent(search.trim())}`);
+            }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input
+              id="films-search"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder={`搜索${current.name}或全部片名…`}
+              aria-label="搜索所有影视来源"
+              type="search"
+              maxLength={120}
+            />
+            {search.trim() && (
+              <button type="submit">搜索</button>
+            )}
+          </form>
         </div>
-      )}
-      <div className="fd-films-status" role="status"><span className={fetching ? 'fd-films-pending' : ''}><i />{!verified ? '请先完成访问验证' : fetching ? '正在读取来源分类与影片…' : data ? `${data.source.name} · ${data.list.length} 部影片 · ${(data.ms / 1000).toFixed(1)} 秒` : '等待目录'}</span>{data && <span>{aggregated ? `各来源第 ${page} 页 · 已去重 ${data.list.length} 部 · 不代表全站总量` : `第 ${data.page} / ${data.pageCount} 页 · 来源收录 ${data.total.toLocaleString()} 条`}</span>}</div>
-      {(aggregated ? !!aggregateError && !data?.list.length : catalog.isError) ? <div className="fd-films-empty"><h3>这条来源暂时没有准备好</h3><p>{aggregated ? aggregateError : catalog.error?.message}</p><button onClick={() => aggregated ? setAggregateRevision(value => value + 1) : catalog.refetch()}>重新读取</button><button onClick={() => navigate({ source: aggregated ? data?.sources[0]?.key : undefined, category: undefined, page: '1' })}>{aggregated ? '浏览单一来源' : '切换聚合来源'}</button></div> : !data ? <div className="fd-films-grid" aria-label="正在加载影片">{Array.from({ length: 12 }, (_, i) => <div className="fd-films-skeleton" key={i} />)}</div> : <>
-        {aggregated && aggregateError && <p className="fd-films-warning" role="status">部分结果已保留，连接中断：{aggregateError} <button onClick={() => setAggregateRevision(value => value + 1)}>重新连接</button></p>}
-        {data.warnings.length > 0 && <details className="fd-films-warning"><summary>来源分类范围与连接情况</summary>{data.warnings.map(w => <p key={w}>{w}</p>)}</details>}
-        {visibleItems.length ? <div className="fd-films-grid" aria-busy={!aggregated && fetching}>{visibleItems.map(item => <div className="fd-films-item" key={`${item.sourceKey}:${item.vodId}`}><VideoCard item={item} onClick={() => router.push(buildWatchUrl({ sourceKey: item.sourceKey, vodId: item.vodId, index: 0, title: item.name, sourceUrl: item.sourceUrl }))} /><button className="fd-films-select" onClick={() => setOpened(item)}>选集与详情 <span aria-hidden="true">↗</span></button></div>)}</div> : <div className="fd-films-empty">{(areaFilter || yearFilter) ? <><h3>本页暂时没有符合条件的影片</h3><p>筛选仅针对已加载内容，可清除条件或翻页继续浏览。</p><button onClick={clearFilters}>清除筛选</button></> : <><h3>{aggregated && aggregatePending ? "正在等待首批影片" : "这个分类暂时没有内容"}</h3><p>{aggregated && aggregatePending ? "可用来源的内容会陆续显示，无需等待全部检测完成。" : "可以切换细分类型或内容来源继续浏览。"}</p></>}</div>}
-        <nav className="fd-films-pagination" aria-label="片库分页"><button disabled={page <= 1 || fetching} onClick={() => navigate({ page: String(page - 1) })}>← 上一页</button><span>{data.page} <small>{aggregated ? "各来源页码" : `/ ${data.pageCount}`}</small></span><button disabled={(aggregated ? !aggregateHasNext : page >= data.pageCount) || fetching} onClick={() => navigate({ page: String(page + 1) })}>下一页 →</button></nav>
-      </>}
-    </section><footer className="fd-films-footer"><Link href="/">Free<span>DY</span></Link><p>片库内容来自第三方公开点播接口，分类、更新与可用性由来源提供。<br />选择影片后，可在播放页检测和切换线路。</p><Link href="/tv">探索全球电视 ↗</Link></footer>
-  </main><DetailModal item={opened} onClose={() => setOpened(null)} /></div>;
+
+        {/* 紧凑影院标题带 + 单行磨砂工具栏 */}
+        <header className="fd-films-hero">
+          <div className="fd-films-hero-title">
+            <h1 id="film-title">
+              <span className="fd-films-hero-icon" aria-hidden="true">{FILM_TYPE_ICONS[type] || '🎬'}</span>
+              {current.name}
+            </h1>
+            <p>
+              {current.caption}
+              <span className="fd-films-hero-stat">
+                {!verified
+                  ? '请先完成访问验证'
+                  : fetching
+                    ? '正在同步最新更新…'
+                    : data
+                      ? ` · ${aggregated ? `聚合 ${data.list.length} 部去重片单` : `${data.source.name} · 收录 ${data.total.toLocaleString()} 条`}`
+                      : ''}
+              </span>
+            </p>
+          </div>
+
+          <div className="fd-films-toolbar">
+            <label className="fd-films-select-pill">
+              <span className="sr-only">内容来源</span>
+              <select
+                value={params.get('source') || ''}
+                onChange={e => navigate({ source: e.target.value, category: undefined, page: '1' })}
+              >
+                <option value="">聚合优选 (12源)</option>
+                <optgroup label="常用点播来源">
+                  {ZIP0_LINE_KEYS.map((key, i) => {
+                    const source = data?.sources.find(s => s.key === key);
+                    return source ? <option key={key} value={key}>线路 {i + 1} · {source.name}</option> : null;
+                  })}
+                </optgroup>
+                <optgroup label="其他点播来源">
+                  {data?.sources.filter(s => !ZIP0_LINE_KEYS.some(key => key === s.key)).map(s => (
+                    <option key={s.key} value={s.key}>{s.name}</option>
+                  ))}
+                </optgroup>
+              </select>
+            </label>
+
+            <div className="fd-films-sort-pills" role="group" aria-label="排序方式">
+              {(
+                [
+                  { id: 'latest', label: '最新' },
+                  { id: 'year', label: '年份' },
+                  { id: 'source', label: '默认' },
+                ] as const
+              ).map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={sortOrder === opt.id}
+                  onClick={() => setSortOrder(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              className="fd-films-tool-btn"
+              aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen(v => !v)}
+            >
+              筛选{activeFilterCount > 0 && <b>{activeFilterCount}</b>}
+            </button>
+
+            <button
+              type="button"
+              className="fd-films-tool-btn"
+              aria-expanded={healthOpen}
+              onClick={() => setHealthOpen(v => !v)}
+              title="查看来源响应状态"
+            >
+              <i className={`fd-health-dot ${fetching ? 'is-pulse' : okSourceCount > 0 ? 'is-ok' : ''}`} />
+              {healthValues.length ? `${okSourceCount}源在线` : '源状态'}
+            </button>
+
+            {!aggregated && (
+              <button
+                type="button"
+                className="fd-films-tool-btn"
+                onClick={() => catalog.refetch()}
+                disabled={fetching}
+                aria-label="刷新片库"
+              >
+                ↻
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* 单源模式下的横向细分类型胶囊 */}
+        {data && data.categories.length > 1 && (
+          <nav className="fd-films-subcategories" aria-label="细分类型">
+            {data.categories.map(category => (
+              <button
+                key={category.id}
+                aria-pressed={String(data.category) === String(category.id)}
+                disabled={fetching}
+                onClick={() => navigate({ category: String(category.id), source: data.source.key, page: '1' })}
+              >
+                {category.name}
+              </button>
+            ))}
+          </nav>
+        )}
+
+        {/* 按需展开的磨砂玻璃筛选抽屉 */}
+        {filtersOpen && (
+          <section className="fd-films-drawer" aria-label="筛选本页影片">
+            <div className="fd-films-drawer-row">
+              <strong>地区</strong>
+              <div>
+                <button aria-pressed={!areaFilter} onClick={() => setAreaFilter('')}>全部</button>
+                {areas.map(area => (
+                  <button key={area} aria-pressed={areaFilter === area} onClick={() => setAreaFilter(area)}>{area}</button>
+                ))}
+                <button aria-pressed={areaFilter === '__unknown'} onClick={() => setAreaFilter('__unknown')}>未知</button>
+              </div>
+            </div>
+            <div className="fd-films-drawer-row">
+              <strong>年份</strong>
+              <div>
+                <button aria-pressed={!yearFilter} onClick={() => setYearFilter('')}>全部</button>
+                {years.filter(year => year >= currentYear - 1).map(year => (
+                  <button key={year} aria-pressed={yearFilter === String(year)} onClick={() => setYearFilter(String(year))}>
+                    {year === currentYear ? `今年 ${year}` : year === currentYear - 1 ? `去年 ${year}` : year}
+                  </button>
+                ))}
+                {decades.map(decade => (
+                  <button key={decade} aria-pressed={yearFilter === `decade:${decade}`} onClick={() => setYearFilter(`decade:${decade}`)}>
+                    {decade}s
+                  </button>
+                ))}
+                <button aria-pressed={yearFilter === '__unknown'} onClick={() => setYearFilter('__unknown')}>未知</button>
+              </div>
+            </div>
+            <div className="fd-films-drawer-foot">
+              <span>仅筛选本页已加载结果 · {visibleItems.length} / {loadedItems.length} 部符合</span>
+              {activeFilterCount > 0 && (
+                <button type="button" onClick={clearFilters}>重置筛选 ↻</button>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* 按需展开的来源健康状态面板 */}
+        {healthOpen && (
+          <section className="fd-films-health-drawer" aria-label="来源健康状态">
+            <div className="fd-films-health-intro">
+              <p>
+                {aggregated
+                  ? '聚合优选 12 个常规来源，稀疏父分类自动合并主要子分类并按最新更新时间排序；点击任意来源可单独浏览。'
+                  : '检测当前分类目录响应；播放可用性请在播放页检测。'}
+              </p>
+              <button
+                type="button"
+                onClick={checkSources}
+                disabled={!data || aggregated || data.type !== type || checking}
+              >
+                {aggregated ? (aggregatePending ? '目录检测中…' : '已自动检测') : checking ? '检测中…' : healthValues.length ? '重新检测' : '检测全部'}
+              </button>
+            </div>
+            <div className="fd-films-health-grid">
+              {data?.sources.map(source => {
+                const result = health[source.key];
+                return (
+                  <button
+                    key={source.key}
+                    className={result ? `is-${result.state}` : ''}
+                    onClick={() => {
+                      setHealthOpen(false);
+                      navigate({ source: source.key, category: undefined, page: '1' });
+                    }}
+                    aria-pressed={data.source.key === source.key}
+                  >
+                    <i aria-hidden="true">{result?.state === 'ok' ? '✓' : result?.state === 'error' ? '×' : '○'}</i>
+                    <span>
+                      <strong>{source.name}</strong>
+                      <small>
+                        {result?.category && <>{result.category} · </>}
+                        {result?.state === 'checking' ? '检测中' : result?.state === 'error' ? '暂时不可用' : result ? `${result.count} 条` : '未检测'}
+                      </small>
+                    </span>
+                    {result?.ms !== undefined && <em>{(result.ms / 1000).toFixed(1)}s</em>}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* 已激活的筛选标签 */}
+        {activeFilterCount > 0 && (
+          <div className="fd-films-active-chips" aria-label="当前生效的筛选条件">
+            {areaFilter && <button type="button" onClick={() => setAreaFilter('')}>地区：{areaFilter === '__unknown' ? '未知' : areaFilter} ×</button>}
+            {yearFilter && <button type="button" onClick={() => setYearFilter('')}>年份：{yearFilter === '__unknown' ? '未知' : yearFilter.startsWith('decade:') ? `${yearFilter.slice(7)}s` : yearFilter} ×</button>}
+            {sortOrder !== 'latest' && <button type="button" onClick={() => setSortOrder('latest')}>排序：{sortOrder === 'year' ? '年份较新' : '来源顺序'} ×</button>}
+            <button type="button" className="fd-films-chip-reset" onClick={clearFilters}>重置全部</button>
+          </div>
+        )}
+
+        {/* 海报墙主体 */}
+        {(aggregated ? !!aggregateError && !data?.list.length : catalog.isError) ? (
+          <div className="fd-films-empty">
+            <h2>这条来源暂时没有准备好</h2>
+            <p>{aggregated ? aggregateError : catalog.error?.message}</p>
+            <button onClick={() => aggregated ? setAggregateRevision(value => value + 1) : catalog.refetch()}>重新读取</button>
+            <button onClick={() => navigate({ source: aggregated ? data?.sources[0]?.key : undefined, category: undefined, page: '1' })}>
+              {aggregated ? '浏览单一来源' : '切换聚合来源'}
+            </button>
+          </div>
+        ) : !data ? (
+          <div className="fd-films-grid" aria-label="正在加载影片">
+            {Array.from({ length: 12 }, (_, i) => (
+              <div className="fd-films-skeleton-card" key={i}>
+                <div className="fd-films-skeleton" />
+                <span />
+                <em />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <>
+            {aggregated && aggregateError && (
+              <p className="fd-films-warning" role="status">
+                部分结果已保留，连接中断：{aggregateError}{' '}
+                <button onClick={() => setAggregateRevision(value => value + 1)}>重新连接</button>
+              </p>
+            )}
+            {visibleItems.length ? (
+              <div className="fd-films-grid" aria-busy={!aggregated && fetching}>
+                {visibleItems.map(item => (
+                  <FilmPosterCard
+                    key={`${item.sourceKey}:${item.vodId}`}
+                    item={item}
+                    onPlay={() =>
+                      router.push(
+                        buildWatchUrl({
+                          sourceKey: item.sourceKey,
+                          vodId: item.vodId,
+                          index: 0,
+                          title: item.name,
+                          sourceUrl: item.sourceUrl,
+                        })
+                      )
+                    }
+                    onDetail={() => setOpened(item)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="fd-films-empty">
+                {areaFilter || yearFilter ? (
+                  <>
+                    <h2>本页暂时没有符合条件的影片</h2>
+                    <p>筛选仅针对已加载内容，可清除条件或翻页继续浏览。</p>
+                    <button onClick={clearFilters}>清除筛选</button>
+                  </>
+                ) : (
+                  <>
+                    <h2>{aggregated && aggregatePending ? '正在同步最新影片…' : '这个分类暂时没有内容'}</h2>
+                    <p>{aggregated && aggregatePending ? '可用来源的内容会陆续呈现，无需等待全部完成。' : '可以切换细分类型或内容来源继续浏览。'}</p>
+                  </>
+                )}
+              </div>
+            )}
+            <nav className="fd-films-pagination" aria-label="片库分页">
+              <button disabled={page <= 1 || fetching} onClick={() => navigate({ page: String(page - 1) })}>
+                ← 上一页
+              </button>
+              <span>
+                {data.page} <small>{aggregated ? '聚合页码' : `/ ${data.pageCount}`}</small>
+              </span>
+              <button disabled={(aggregated ? !aggregateHasNext : page >= data.pageCount) || fetching} onClick={() => navigate({ page: String(page + 1) })}>
+                下一页 →
+              </button>
+            </nav>
+          </>
+        )}
+      </section>
+
+      <footer className="fd-films-footer">
+        <Link href="/">Free<span>DY</span></Link>
+        <p>片库内容来自公开点播接口，最新更新时间自动置顶。点击海报即刻播放，右上角「⋯」可查看详情与选集。</p>
+        <Link href="/tv">探索全球电视 ↗</Link>
+      </footer>
+    </main>
+    <DetailModal item={opened} onClose={() => setOpened(null)} />
+  </div>;
 }
