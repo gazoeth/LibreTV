@@ -6,12 +6,17 @@
  * 从根本上修复旧版「重写分片丢失鉴权参数导致 401」的问题。
  */
 
+import { stripAdBlocksByScoring, type AdFilterLevel, type AdFilterResult } from './m3u8-ad-scorer';
+
+export type { AdFilterLevel, AdFilterResult };
+
 /** 点播代理地址（查询串形式，路径形式会被 EdgeOne 等网关的 URL 归一化破坏，见 proxy-handlers.ts） */
 export const PROXY_BASE = '/api/proxy?url=';
-/** 点播代理地址，并将用户的广告过滤偏好传递到后续分片和子清单请求。 */
-export function proxyBaseForAdFilter(enabled: boolean, adContext?: string): string {
+/** 点播代理地址，并将用户的广告过滤偏好（及强度档位）传递到后续分片和子清单请求。 */
+export function proxyBaseForAdFilter(enabled: boolean, adContext?: string, level: AdFilterLevel = 'balanced'): string {
   const context = enabled && adContext ? `&adContext=${encodeURIComponent(adContext)}` : '';
-  return `/api/proxy?adFilter=${enabled ? '1' : '0'}${context}&url=`;
+  const levelParam = enabled && level ? `&adLevel=${level}` : '';
+  return `/api/proxy?adFilter=${enabled ? '1' : '0'}${levelParam}${context}&url=`;
 }
 /** 代理服务已按同一规则过滤时，客户端不要重复应用有时间窗的单片目规则。 */
 export function isAdContextProxyUrl(url: string, adContext?: string): boolean {
@@ -167,10 +172,10 @@ export function stripLeadAdGroup(m3u8Content: string): string {
 
 /**
  * 广告分片 URL 特征。暴风等采集云把中插广告放在明显的路径里
- * （实测：`/video/adjump/time/….ts`，"adjump" = ad jump），与正片分片
- * 的命名完全不同——这是比时长/位置可靠得多的识别信号。
+ * （实测：`/video/adjump/time/….ts`，"adjump" = ad jump），结合 KVideo 扩展关键词
+ * 与正片分片命名区分——这是比时长/位置可靠得多的识别信号。
  */
-const AD_URL_PATTERN = /adjump|advert|\/ads?\//i;
+const AD_URL_PATTERN = /adjump|advert|preroll|midroll|postroll|commercial|sponsor|\/vast\/|\/ads?\//i;
 
 /** 跨影片抽样已确认的 360 / ikun 广告目录；签名文件名随视频变化，目录稳定。 */
 const VERIFIED_AD_DIRECTORY_PATTERN = /\/20260917\/(?:oVx7Nl6K|ApmlGtEG)(?:\/10149kb)?\/hls\//i;
@@ -436,14 +441,42 @@ function stripLeadingDisc(content: string): string {
   return kept.length === lines.length ? content : kept.join('\n');
 }
 
+/** 统计清单里的分片总数与总时长，用于计算广告拦截统计。 */
+function countPlaylistSegments(m3u8Content: string): { segments: number; seconds: number } {
+  let segments = 0;
+  let seconds = 0;
+  const lines = m3u8Content.split(/\r?\n/);
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const match = line.match(/^#EXTINF:([\d.]+)/);
+    if (match) {
+      seconds += Number.parseFloat(match[1]) || 0;
+    } else if (!line.startsWith('#')) {
+      segments += 1;
+    }
+  }
+  return { segments, seconds };
+}
+
 /**
- * 广告过滤总入口（播放 loader 与下载解析共用）：优先采用 GitHub 主仓库规则
- *（URL 特征 → 长片间超短中插 → 片头短组），本地重复分片组签名作为补充；
- * 最后统一清掉首分片前失去语义的 DISCONTINUITY。
+ * 广告过滤总入口并附带统计结果（播放 loader 徽章反馈与测试共用）：
+ * 1. 先执行已验证确定性规则（特定片目规则 → URL 特征 → 长片间超短中插 → 片头短组 → 重复目录签名）；
+ * 2. 再叠加 KVideo 风格多维评分检测引擎（CUE-OUT/IN、重复时长签名、路径/域名/命名/时长/帧率网格偏离）；
+ * 3. 最后清掉首分片前失去语义的 DISCONTINUITY。
+ *
+ * 默认档位为 'conservative' 以保持向后兼容与零误杀；播放端可按用户设置切换 'balanced' / 'aggressive'。
  */
-export function stripAdGroups(m3u8Content: string, adContext?: string): string {
-  if (!m3u8Content) return '';
-  return stripLeadingDisc(
+export function analyzeAndStripAdGroups(
+  m3u8Content: string,
+  adContext?: string,
+  level: AdFilterLevel = 'conservative'
+): AdFilterResult {
+  if (!m3u8Content) {
+    return { playlist: '', removedBlocks: 0, removedSegments: 0, removedSeconds: 0, reasons: [] };
+  }
+  const before = countPlaylistSegments(m3u8Content);
+  const afterDeterministic = stripLeadingDisc(
     stripRepeatedInterstitialAdGroups(
       stripLeadAdGroup(
         stripInterstitialAdGroups(
@@ -452,4 +485,36 @@ export function stripAdGroups(m3u8Content: string, adContext?: string): string {
       )
     )
   );
+  const afterDetStats = countPlaylistSegments(afterDeterministic);
+  const detRemovedSegments = Math.max(0, before.segments - afterDetStats.segments);
+  const detRemovedSeconds = Math.max(0, before.seconds - afterDetStats.seconds);
+
+  const scored = stripAdBlocksByScoring(afterDeterministic, level);
+  const finalPlaylist = scored.removedBlocks > 0 ? stripLeadingDisc(scored.playlist) : afterDeterministic;
+
+  const reasons: string[] = [];
+  if (detRemovedSegments > 0) reasons.push('特征/结构广告段');
+  for (const r of scored.reasons) {
+    if (!reasons.includes(r)) reasons.push(r);
+  }
+
+  return {
+    playlist: finalPlaylist,
+    removedBlocks: (detRemovedSegments > 0 ? 1 : 0) + scored.removedBlocks,
+    removedSegments: detRemovedSegments + scored.removedSegments,
+    removedSeconds: Math.round((detRemovedSeconds + scored.removedSeconds) * 10) / 10,
+    reasons,
+  };
+}
+
+/**
+ * 广告过滤总入口（播放 loader 与下载解析共用）：优先采用确定性规则，
+ * 并可按需指定过滤强度档位（conservative / balanced / aggressive）。
+ */
+export function stripAdGroups(
+  m3u8Content: string,
+  adContext?: string,
+  level: AdFilterLevel = 'conservative'
+): string {
+  return analyzeAndStripAdGroups(m3u8Content, adContext, level).playlist;
 }

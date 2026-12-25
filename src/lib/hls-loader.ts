@@ -1,5 +1,5 @@
 import type HlsType from 'hls.js';
-import { isAdContextProxyUrl, stripAdGroups } from './m3u8';
+import { analyzeAndStripAdGroups, isAdContextProxyUrl, type AdFilterLevel, type AdFilterResult } from './m3u8';
 import { buildSegmentCacheKey, readCachedSegment, touchMeta } from './video-cache';
 
 /**
@@ -17,8 +17,12 @@ import { buildSegmentCacheKey, readCachedSegment, touchMeta } from './video-cach
  */
 interface LoaderOptions {
   blockAd?: boolean;
+  /** 广告过滤强度：conservative（保守零误杀）/ balanced（均衡 KVideo 评分）/ aggressive（强力） */
+  adFilterLevel?: AdFilterLevel;
   /** 播放来源上下文，仅用于范围严格限定的已核实广告规则。 */
   adContext?: string;
+  /** 当播放列表实际剔除了广告分片时回调，供播放器展示拦截统计 */
+  onAdFiltered?: (stats: AdFilterResult) => void;
   /** 缓存命中探针（设置面板展示命中率用），可缺省 */
   onProbe?: (hit: boolean) => void;
 }
@@ -30,7 +34,7 @@ export function createHlsLoader(
   HlsCtor: typeof HlsType,
   options: LoaderOptions = {}
 ): HlsLoaderCtor {
-  const { blockAd = false, adContext, onProbe } = options;
+  const { blockAd = false, adFilterLevel = 'balanced', adContext, onAdFiltered, onProbe } = options;
 
   return class CacheFirstHlsLoader extends (HlsCtor.DefaultConfig.loader as HlsLoaderCtor) {
     private destroyed = false;
@@ -54,7 +58,11 @@ export function createHlsLoader(
             callbacks.onSuccess = function (response: any, stats: any, ctx: any, networkDetails: any) {
               if (response.data && typeof response.data === 'string') {
                 const ruleContext = isAdContextProxyUrl(context.url, adContext) ? undefined : adContext;
-                response.data = stripAdGroups(response.data, ruleContext);
+                const result = analyzeAndStripAdGroups(response.data, ruleContext, adFilterLevel);
+                response.data = result.playlist;
+                if (result.removedSegments > 0) {
+                  onAdFiltered?.(result);
+                }
               }
               onSuccess(response, stats, ctx, networkDetails);
             };

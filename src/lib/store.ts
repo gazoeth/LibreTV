@@ -16,6 +16,8 @@ export interface AppSettings {
   selectedKeys: string[];
   yellowFilter: boolean;
   adFilter: boolean;
+  /** 广告切片过滤强度：conservative（保守零误杀）/ balanced（均衡 KVideo 评分）/ aggressive（强力） */
+  adFilterLevel: 'conservative' | 'balanced' | 'aggressive';
   doubanEnabled: boolean;
   /** 首页推荐数据源：豆瓣热门 / Bangumi 每日放送（免 key）/ 影视热榜（60s API） */
   recommendSource: 'douban' | 'bangumi' | 'hot-list';
@@ -287,6 +289,7 @@ export const useAppStore = create<AppState>()(
       selectedKeys: [],
       yellowFilter: true,
       adFilter: true,
+      adFilterLevel: 'balanced',
       doubanEnabled: true,
       recommendSource: 'hot-list',
       recommendSourceTouched: false,
@@ -776,6 +779,7 @@ export const useAppStore = create<AppState>()(
         envSubsSeen: s.envSubsSeen,
         yellowFilter: s.yellowFilter,
         adFilter: s.adFilter,
+        adFilterLevel: s.adFilterLevel,
         doubanEnabled: s.doubanEnabled,
         recommendSource: s.recommendSource,
         recommendSourceTouched: s.recommendSourceTouched,
