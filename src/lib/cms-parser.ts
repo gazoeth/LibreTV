@@ -40,6 +40,7 @@ export function parseSearchList(
       year: typeof vod.vod_year === 'string' ? vod.vod_year : undefined,
       area: typeof vod.vod_area === 'string' ? vod.vod_area : undefined,
       remarks: typeof vod.vod_remarks === 'string' ? vod.vod_remarks : undefined,
+      updatedAt: typeof vod.vod_time === 'string' ? vod.vod_time : undefined,
       sourceUrl: source.url,
       isAdult: source.isAdult,
     };

@@ -22,6 +22,8 @@ export interface SearchResultItem {
   year?: string;
   area?: string;
   remarks?: string;
+  /** 资源站返回的最近更新时间（vod_time，如 2026-12-25 14:30:00） */
+  updatedAt?: string;
   /** 自定义源的 API 地址，详情请求需要 */
   sourceUrl?: string;
   isAdult?: boolean;

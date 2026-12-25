@@ -4,7 +4,51 @@ import { fetchUpstream, getCache, setCache } from './fetch-utils';
 import { FILM_TYPES, type FilmCategory, type FilmCatalog, type FilmType, type HomeCatalog, type HomeCatalogKind } from './film-types';
 import type { SearchResultItem, SourceConfig } from './types';
 
-export const FILM_SOURCES = BUILTIN_VOD_SOURCES.filter(s => s.enabledByDefault !== false && !s.isAdult);
+/** 优先将线上实测稳定、响应快且包含当日更新的常规源排在聚合前列。 */
+const PREFERRED_CATALOG_ORDER = [
+  'builtin_ikun',
+  'builtin_dyttzy',
+  'builtin_jisu',
+  'builtin_bfzy',
+  'builtin_uku',
+  'builtin_mdzy',
+  'builtin_ffzy',
+  'builtin_lzi',
+  'builtin_bdzy',
+  'builtin_subo',
+  'builtin_feifan',
+  'builtin_jinying',
+];
+
+export const FILM_SOURCES = BUILTIN_VOD_SOURCES
+  .filter(s => s.enabledByDefault !== false && !s.isAdult)
+  .sort((a, b) => {
+    const ia = PREFERRED_CATALOG_ORDER.indexOf(a.key);
+    const ib = PREFERRED_CATALOG_ORDER.indexOf(b.key);
+    if (ia === -1 && ib === -1) return 0;
+    if (ia === -1) return 1;
+    if (ib === -1) return -1;
+    return ia - ib;
+  });
+
+/** 稀疏父分类阈值：许多 Apple CMS 采集站父分类只挂 1~7 条未归类的老片，低于此值视为不支持真实父分类聚合。 */
+const SPARSE_ROOT_THRESHOLD = 10;
+
+function itemRecencyScore(item: SearchResultItem): number {
+  if (item.updatedAt) {
+    const ts = Date.parse(item.updatedAt.replace(' ', 'T'));
+    if (Number.isFinite(ts)) return ts;
+  }
+  const y = validYear(item);
+  return y > 0 ? Date.UTC(y, 0, 1) : 0;
+}
+
+function sortByLatest(items: SearchResultItem[]): SearchResultItem[] {
+  return items
+    .map((item, index) => ({ item, index, score: itemRecencyScore(item) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map(entry => entry.item);
+}
 const matches: Record<FilmType, RegExp> = {
   movie: /^(电影片?|4K电影|Netflix电影)$/i, short: /短剧|爽剧/, tv: /^(连续剧|电视剧)$/, variety: /^综艺片?$/,
   documentary: /纪录|记录/, anime: /^动漫片?$/, sports: /体育/,
@@ -47,7 +91,11 @@ export async function getFilmCatalog(type: FilmType, sourceKey: string | null, c
   const started = Date.now(); const warnings: string[] = [];
   const selected = sourceKey ? FILM_SOURCES.find(s => s.key === sourceKey) : undefined;
   if (sourceKey && !selected) throw new Error('点播来源不存在');
-  const candidates = selected ? [selected] : ['builtin_ruyi', 'builtin_zuid', 'builtin_ffzy'].map(k => FILM_SOURCES.find(s => s.key === k)!).filter(Boolean);
+  const candidates = selected
+    ? [selected]
+    : ['builtin_ikun', 'builtin_dyttzy', 'builtin_jisu', 'builtin_bfzy', 'builtin_ruyi']
+        .map(k => FILM_SOURCES.find(s => s.key === k)!)
+        .filter(Boolean);
   for (const source of candidates) {
     try {
       const classes = await categories(source, signal);
@@ -62,19 +110,60 @@ export async function getFilmCatalog(type: FilmType, sourceKey: string | null, c
         if (!result) { result = await readJson(source, { ac: 'detail', t: id, pg: String(requestedPage) }, signal); setCache(cacheKey, result, 90_000); }
         return result;
       }
-      let data = await readCategory(chosen.id);
-      let list = parseSearchList(data, source).filter(item => item.vodId && item.name && !blocked.test(item.typeName || ''));
-      // 用父分类首页判断是否支持聚合，避免将后续页为空误判，也确保翻页范围一致。
-      const rootFirstPage = !category && page > 1 && children.length ? await readCategory(roots[0].id, 1) : null;
-      const rootIsEmpty = rootFirstPage ? !parseSearchList(rootFirstPage, source).some(item => item.vodId && item.name && !blocked.test(item.typeName || '')) : !list.length;
-      if (!category && rootIsEmpty && children.length) {
-        chosen = children[0];
-        data = await readCategory(chosen.id);
-        list = parseSearchList(data, source).filter(item => item.vodId && item.name && !blocked.test(item.typeName || ''));
-        warnings.push(`${source.name}：全部${FILM_TYPES.find(item => item.key === type)?.name || '分类'}未返回内容，当前仅显示「${chosen.name}」，不代表完整分类。`);
+      const filterValid = (raw: Record<string, unknown>) =>
+        parseSearchList(raw, source).filter(item => item.vodId && item.name && !blocked.test(item.typeName || ''));
+
+      const data = await readCategory(chosen.id);
+      let list = filterValid(data);
+      let total = Math.max(0, Number(data.total) || 0);
+      let pageCount = Math.max(1, Number(data.pagecount) || 1);
+
+      // 用父分类首页判断是否支持真实聚合：多数采集站父分类挂着 1~7 条未归类的老片，
+      // 仅检查 !list.length 会被这些孤儿老片锁死，看不到子分类里数千部当日更新的新片。
+      const rootFirstData = !category && children.length
+        ? (page === 1 ? data : await readCategory(roots[0].id, 1))
+        : null;
+      const rootFirstCount = rootFirstData ? filterValid(rootFirstData).length : list.length;
+      const rootIsSparse = !!rootFirstData && rootFirstCount < SPARSE_ROOT_THRESHOLD;
+
+      if (!category && rootIsSparse && children.length) {
+        const pickedChildren = children.slice(0, 3);
+        const settled = await Promise.allSettled(pickedChildren.map(child => readCategory(child.id, page)));
+        const seen = new Set<string>();
+        const merged: SearchResultItem[] = [];
+        let maxPages = 1;
+        let sumTotal = 0;
+        const usedNames: string[] = [];
+
+        settled.forEach((entry, idx) => {
+          if (entry.status !== 'fulfilled') return;
+          const child = pickedChildren[idx];
+          const childItems = filterValid(entry.value);
+          if (!childItems.length) return;
+          usedNames.push(child.name);
+          maxPages = Math.max(maxPages, Math.max(1, Number(entry.value.pagecount) || 1));
+          sumTotal += Math.max(0, Number(entry.value.total) || 0);
+          for (const item of childItems) {
+            const key = `${item.sourceKey}:${item.vodId}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            merged.push(item);
+          }
+        });
+
+        if (merged.length) {
+          chosen = pickedChildren[0];
+          list = sortByLatest(merged);
+          pageCount = maxPages;
+          total = sumTotal || merged.length;
+          warnings.push(
+            `${source.name}：全部${FILM_TYPES.find(item => item.key === type)?.name || '分类'}仅 ${rootFirstCount} 条，已自动合并「${usedNames.join('、')}」最新内容。`
+          );
+        }
       }
+
       return { source: { key: source.key, name: source.name }, sources: FILM_SOURCES.map(s => ({ key: s.key, name: s.name })), categories: options.map(c => ({ id: c.id, name: ids.has(c.id) && children.length ? `全部${c.name}` : c.name })), category: chosen.id, type,
-        page, pageCount: Math.max(1, Number(data.pagecount) || 1), total: Math.max(0, Number(data.total) || 0), list, ms: Date.now() - started, warnings };
+        page, pageCount, total, list, ms: Date.now() - started, warnings };
     } catch (error) {
       if (signal?.aborted) throw error;
       warnings.push(`${source.name}：${error instanceof Error ? error.message : '读取失败'}`);
