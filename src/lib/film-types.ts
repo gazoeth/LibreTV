@@ -2,11 +2,11 @@ import type { SearchResultItem } from './types';
 
 export const FILM_TYPES = [
   { key: 'movie', name: '电影', caption: '一个故事，一段新世界。' },
-  { key: 'short', name: '短剧', caption: '短小篇幅，也有精彩起伏。' },
   { key: 'tv', name: '电视剧', caption: '好故事，值得慢慢追。' },
   { key: 'variety', name: '综艺', caption: '把轻松时刻留给自己。' },
-  { key: 'documentary', name: '纪录片', caption: '真实世界，比想象更辽阔。' },
   { key: 'anime', name: '动漫', caption: '跨入想象，发现另一种可能。' },
+  { key: 'short', name: '短剧', caption: '短小篇幅，也有精彩起伏。' },
+  { key: 'documentary', name: '纪录片', caption: '真实世界，比想象更辽阔。' },
   { key: 'sports', name: '体育', caption: '重温赛场上的每个高光。' },
 ] as const;
 export type FilmType = typeof FILM_TYPES[number]['key'];

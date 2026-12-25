@@ -163,7 +163,7 @@ export async function getFilmCatalog(type: FilmType, sourceKey: string | null, c
       }
 
       return { source: { key: source.key, name: source.name }, sources: FILM_SOURCES.map(s => ({ key: s.key, name: s.name })), categories: options.map(c => ({ id: c.id, name: ids.has(c.id) && children.length ? `全部${c.name}` : c.name })), category: chosen.id, type,
-        page, pageCount, total, list, ms: Date.now() - started, warnings };
+        page, pageCount, total, list: sortByLatest(list), ms: Date.now() - started, warnings };
     } catch (error) {
       if (signal?.aborted) throw error;
       warnings.push(`${source.name}：${error instanceof Error ? error.message : '读取失败'}`);
@@ -189,9 +189,7 @@ function eastAsianRegion(item: { area?: string }): 'japan' | 'korea' | undefined
 }
 
 function byNewestYear(items: SearchResultItem[]): SearchResultItem[] {
-  return items.map((item, index) => ({ item, index }))
-    .sort((a, b) => validYear(b.item) - validYear(a.item) || a.index - b.index)
-    .map(entry => entry.item);
+  return sortByLatest(items);
 }
 
 function interleave(items: SearchResultItem[][], limit = 12): SearchResultItem[] {
