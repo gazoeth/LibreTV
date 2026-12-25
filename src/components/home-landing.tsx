@@ -38,11 +38,11 @@ export function HomeLanding({
   const enabledSourceCount = builtinSources.filter((source) => selectedKeys.includes(source.key)).length;
 
   const CATEGORY_DOCK = [
-    { href: '/films?type=movie', icon: '🎬', label: '电影', hint: '院线/热片' },
-    { href: '/films?type=tv', icon: '📺', label: '电视剧', hint: '热播剧集' },
-    { href: '/films?type=short', icon: '⚡', label: '短剧', hint: '爽感快看' },
+    { href: '/films?type=movie', icon: '🎬', label: '电影', hint: '最新热片' },
+    { href: '/films?type=tv', icon: '📺', label: '电视剧', hint: '热播新剧' },
     { href: '/films?type=variety', icon: '✨', label: '综艺', hint: '下饭热综' },
     { href: '/films?type=anime', icon: '🌀', label: '动漫', hint: '新番国创' },
+    { href: '/films?type=short', icon: '⚡', label: '短剧', hint: '爽感快看' },
     { href: '/films?type=documentary', icon: '🌍', label: '纪录片', hint: '纪实精选' },
     { href: '/films?type=sports', icon: '🏆', label: '体育', hint: '赛事回看' },
     { href: '/tv', icon: '📡', label: '全球电视', hint: 'LIVE', live: true },

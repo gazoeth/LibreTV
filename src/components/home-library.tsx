@@ -69,15 +69,15 @@ function RecentRow({ type, title, english, icon, homeFeed }: { type: FilmType; t
 
 export function RecentLibrary() {
   const rows: { type: FilmType; title: string; english: string; icon: string; homeFeed?: HomeCatalogKind }[] = [
-    { type: 'movie', title: '欧美电影', english: 'WESTERN FILMS', icon: '🎬', homeFeed: 'western-movies' },
-    { type: 'tv', title: '日韩剧', english: 'JAPANESE & KOREAN SERIES', icon: '📺', homeFeed: 'east-asian-series' },
-    { type: 'short', title: '短剧', english: 'RECENT SHORTS', icon: '⚡' },
+    { type: 'movie', title: '欧美电影', english: 'LATEST WESTERN FILMS', icon: '🎬', homeFeed: 'western-movies' },
+    { type: 'tv', title: '日韩剧', english: 'LATEST JAPANESE & KOREAN SERIES', icon: '📺', homeFeed: 'east-asian-series' },
     { type: 'variety', title: '2026日韩综艺', english: '2026 JAPANESE & KOREAN SHOWS', icon: '✨', homeFeed: 'variety-2026-jpkr' },
-    { type: 'anime', title: '大陆动漫', english: 'CHINESE ANIMATION', icon: '🌀', homeFeed: 'chinese-anime' },
+    { type: 'anime', title: '大陆动漫', english: 'LATEST CHINESE ANIMATION', icon: '🌀', homeFeed: 'chinese-anime' },
+    { type: 'short', title: '短剧', english: 'RECENT SHORTS', icon: '⚡' },
     { type: 'documentary', title: '纪录片', english: 'DOCUMENTARIES', icon: '🌍' },
     { type: 'sports', title: '体育赛事', english: 'SPORTS REPLAY', icon: '🏆' },
   ];
-  return <section className="zip-width fd-recent-library" id="recent-updates"><div className="zip-section-heading"><div><p className="zip-eyebrow">LATEST UPDATES</p><h2>近期更新</h2><p className="zip-section-subtitle">覆盖电影、剧集、短剧、综艺、动漫、纪录片与体育全分类，选中封面即可直达播放。</p></div><Link className="zip-text-link" href="/films">进入影视片库 ↗</Link></div>{rows.map(row => <RecentRow key={row.type} {...row} />)}</section>;
+  return <section className="zip-width fd-recent-library" id="recent-updates"><div className="zip-section-heading"><div><p className="zip-eyebrow">LATEST UPDATES</p><h2>近期更新</h2><p className="zip-section-subtitle">最新的电影、电视剧、综艺与动漫优先置顶，选中封面即可直达播放。</p></div><Link className="zip-text-link" href="/films">进入影视片库 ↗</Link></div>{rows.map(row => <RecentRow key={row.type} {...row} />)}</section>;
 }
 
 export function ContinueWatching() {
